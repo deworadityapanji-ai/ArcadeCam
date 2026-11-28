@@ -47,3 +47,6 @@ ChaseCamPlus/GameDir.local.targets
 /FEATURE_TESTING.md
 /AGENTS.md
 /scripts/connect-fork.ps1
+
+# Release builds and notes
+release/
