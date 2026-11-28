@@ -1,0 +1,158 @@
+using NuclearOption.MissionEditorScripts;
+using NuclearOption.UI;
+using Rewired;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace ArcadeCam.Helpers;
+
+internal static class PlayerZoom
+{
+    private static readonly ZoomInputState Input = new ZoomInputState();
+    private static CameraStateManager _manager;
+    private static CameraBaseState _view;
+    private static Unit _unit;
+    private static float _progress;
+    internal static float Amount { get; private set; } = 1f;
+    internal static float ScaleLook(float value) => Plugin.ZoomSlowsLook.Value ? value / Amount : value;
+
+    private static Camera _main, _cockpit;
+    private static float _mainFov, _cockpitFov;
+    private static int _cameraUpdateDepth;
+
+    internal static bool BeginCameraUpdate(CameraStateManager cam)
+    {
+        if (!Plugin.IsActive || cam != SceneSingleton<CameraStateManager>.i) return false;
+        if (_cameraUpdateDepth++ == 0)
+        {
+            WeaponCamera.BeforeCameraUpdate(cam);
+            Restore();
+        }
+        return true;
+    }
+
+    internal static void EndCameraUpdate(CameraStateManager cam)
+    {
+        if (--_cameraUpdateDepth == 0) Apply(cam);
+    }
+
+    internal static float BaseFieldOfView(Camera camera) => camera == _main ? _mainFov : camera.fieldOfView;
+
+    // Advance once after the native camera update so the HUD and render use the same amount.
+    internal static void Tick(CameraStateManager cam)
+    {
+        var player = GameManager.playerInput;
+        int action = Plugin.ZoomActionId;
+        bool bound = player != null && action >= 0;
+        bool changed = _manager != cam || (cam != null && (_view != cam.currentState || _unit != cam.followingUnit));
+        _manager = cam;
+        _view = cam != null ? cam.currentState : null;
+        _unit = cam != null ? cam.followingUnit : null;
+        bool allowed = bound && !changed && cam != null && cam.mainCamera != null
+            && (_view == cam.chaseState || _view == cam.cockpitState || _view == cam.orbitState
+                || HudViewState.IsCurrent(cam))
+            && _unit is Aircraft aircraft && GameManager.IsLocalAircraft(aircraft)
+            && !aircraft.disabled && !aircraft.HasEjected()
+            && aircraft.pilots != null && aircraft.pilots.Length > 0
+            && aircraft.pilots[0] != null && !aircraft.pilots[0].dead
+            && GameManager.gameState != GameState.Menu && GameManager.gameState != GameState.Editor
+            && GameManager.flightControlsEnabled
+            && !WeaponCamera.IsDisplaying && !KillCam.Active;
+        bool uiOpen = UiOwnsInput();
+        bool pressed = bound && player.GetButtonDown(action);
+        bool mouseOverUi = allowed && !uiOpen && pressed && IsMousePressOverUi(player, action);
+        bool zoom = Input.Read(allowed, bound && player.GetButton(action), pressed,
+            Plugin.ZoomModeSetting.Value, uiOpen, mouseOverUi);
+        float target = zoom ? 1f : 0f;
+        float seconds = Plugin.ZoomTime.Value;
+        _progress = seconds <= 0f ? target : Mathf.MoveTowards(_progress, target, Time.unscaledDeltaTime / seconds);
+        Amount = Mathf.SmoothStep(1f, Plugin.ZoomFactor.Value, _progress);
+        if (_cameraUpdateDepth == 0)
+        {
+            Restore();
+            Apply(cam);
+        }
+    }
+
+    internal static bool UiOwnsInput(bool requireLockedCursor = true)
+        => FlightModalOpen() || CursorManager.GetFlags() != CursorFlags.None
+            || Cursor.visible || (requireLockedCursor && Cursor.lockState != CursorLockMode.Locked);
+
+    internal static bool FlightModalOpen() => FlightModalBlockReason() != null;
+
+    internal static string GameMenuBlockReason()
+    {
+        // Pause, settings and the leaderboard can leave the mission and aircraft active.
+        if (GameplayUI.GameIsPaused) return "game is paused";
+        if (LeaderboardMenu.IsOpen()) return "leaderboard, join or settings panel is open";
+        if (CursorManager.GetFlag(CursorFlags.GameMenu)) return "game menu owns input";
+        return null;
+    }
+
+    internal static string FlightModalBlockReason()
+    {
+        string menu = GameMenuBlockReason();
+        if (menu != null) return menu;
+        if (DynamicMap.mapMaximized || CursorManager.GetFlag(CursorFlags.Map)) return "full map is open";
+        if (CursorManager.GetFlag(CursorFlags.Chat | CursorFlags.Dialogue)) return "chat or dialogue is open";
+        if (InputFieldChecker.InsideInputField) return "text input is focused";
+        if (RadialMenuMain.IsInUse()) return "radial menu is open";
+        var picker = SceneSingleton<CameraControlUI>.i;
+        if (picker != null && picker.isOpen) return "camera picker is open";
+        if (CursorManager.GetFlag(CursorFlags.SelectionMenu | CursorFlags.Loading))
+            return "selection menu or loading screen is open";
+        // Chat also reserves input until the game restores the keyboard and mouse maps.
+        if (!GameplayUI.AllowPauseKeybind) return "game has reserved pause input";
+        return null;
+    }
+
+    internal static bool IsMousePressOverUi(Player player, int action)
+    {
+        var events = EventSystem.current;
+        if (events == null || !events.IsPointerOverGameObject()) return false;
+
+        // Check which binding drove this action. The last active device may have
+        // only moved the cursor while a keyboard or controller button was pressed.
+        var sources = player.GetCurrentInputSources(action);
+        if (sources == null || sources.Count == 0) return false;
+        foreach (var source in sources)
+        {
+            if (source.controllerType != ControllerType.Mouse
+                || source.actionElementMap.elementType != ControllerElementType.Button)
+                return false;
+        }
+        return true;
+    }
+
+    // Leave the divided FOV on the cameras for both screen projection and rendering.
+    // The next native camera update restores these exact base values first.
+    private static void Apply(CameraStateManager cam)
+    {
+        if (!Plugin.IsActive || Amount == 1f || cam == null || cam != _manager) return;
+        _main = cam.mainCamera;
+        if (_main == null) return;
+        _mainFov = _main.fieldOfView;
+        _main.fieldOfView = _mainFov / Amount;
+        if (cam.currentState != cam.cockpitState) return;
+        _cockpit = cam.cockpitCamRender;
+        if (_cockpit != null && _cockpit != _main)
+        {
+            _cockpitFov = _cockpit.fieldOfView;
+            _cockpit.fieldOfView = _cockpitFov / Amount;
+        }
+    }
+
+    private static void Restore()
+    {
+        if (_cockpit != null && _cockpit != _main) _cockpit.fieldOfView = _cockpitFov;
+        if (_main != null) _main.fieldOfView = _mainFov;
+        _cockpit = _main = null;
+    }
+
+    internal static void Dispose()
+    {
+        Restore();
+        _progress = 0f;
+        Amount = 1f;
+    }
+}

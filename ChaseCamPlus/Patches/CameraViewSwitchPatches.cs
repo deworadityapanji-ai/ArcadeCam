@@ -9,7 +9,13 @@ internal static class CameraViewSwitchPatches
     [HarmonyPrefix]
     static bool Prefix(CameraStateManager __instance, ref CameraBaseState state)
     {
-        if (__instance == null || state != __instance.orbitState)
+        if (__instance == null)
+            return true;
+
+        if (HudViewCockpitCycle.DeferOrbitRequest(__instance, state))
+            return false;
+
+        if (state != __instance.orbitState)
             return true;
 
         // Vanilla maps Center to a chase/orbit switch. Recenter in place instead,

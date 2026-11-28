@@ -62,6 +62,9 @@ internal static class WtMouseAimCompatibility
         AccessTools.Field(cfg, name)?.GetValue(null) as ConfigEntry<T>
         ?? throw new MissingFieldException("WT Mouse Aim setting " + name);
 
+    internal static bool? MouseFlightConfigured =>
+        _enabled == null || _control == null ? (bool?)null : _enabled.Value && _control.Value;
+
     internal static bool OwnsChase(CameraStateManager cam) =>
         _ready && Plugin.IsActive && Plugin.WTMouseAimSupport.Value && _enabled.Value && _control.Value
         && cam != null && cam.currentState == cam.chaseState

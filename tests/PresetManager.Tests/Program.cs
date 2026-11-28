@@ -29,7 +29,6 @@ void Boot()
 Boot();
 Plugin.CameraDistanceScale.Value = 1.23f;
 Plugin.CameraHeightOffset.Value = 4f;
-Plugin.LeftInstruments.Value = HudAttachment.Hidden;
 Plugin.Preset.Value = CameraPreset.AceCombat;
 Check(Plugin.CenteringEnabled.Value && Plugin.CenteringForce.Value >= 0.9f, "Ace Combat applies strong centering");
 Check(Plugin.SpeedMotionEnabled.Value && !Plugin.PitchFollowEnabled.Value, "Ace Combat speed motion applies");
@@ -42,10 +41,9 @@ Plugin.Preset.Value = CameraPreset.WarThunder;
 Check(Plugin.LevelHorizonByDefault.Value && !Plugin.CenteringEnabled.Value, "War Thunder applies level horizon without centering");
 Plugin.Preset.Value = CameraPreset.Custom;
 Check(Math.Abs(Plugin.CameraDistanceScale.Value - 1.23f) < 0.001f, "Named preset hopping preserves saved Custom distance");
-Check(Plugin.CameraHeightOffset.Value == 4f && Plugin.LeftInstruments.Value == HudAttachment.Hidden, "Custom restores geometry and hidden HUD choices");
+Check(Plugin.CameraHeightOffset.Value == 4f, "Custom restores camera height");
 Plugin.Preset.Value = CameraPreset.NuclearOptionPlus;
 Check(!Plugin.LevelHorizonByDefault.Value && !Plugin.SpeedMotionEnabled.Value && !Plugin.PitchFollowEnabled.Value, "Plus clears additional motion");
-Check(Plugin.LeftInstruments.Value == HudAttachment.Aircraft, "Plus restores aircraft-relative HUD");
 Plugin.Preset.Value = CameraPreset.AceCombat8;
 Plugin.CameraDistanceScale.Value = 0.67f;
 Check(Plugin.Preset.Value == CameraPreset.AceCombat8 && Plugin.PitchFollowEnabled.Value, "Editing a named preset preserves its selected name and applied values");
@@ -70,7 +68,7 @@ Plugin.PitchFollowStrength.Value = 0.28f;
 Plugin.CenteringDelay.Value = 0.72f;
 Plugin.CenteringEnabled.Value = false;
 Check(Plugin.Preset.Value == CameraPreset.AceCombat8, "Multiple edits never force the selector back to Custom");
-Check(Plugin.LeftInstruments.Value == HudAttachment.Camera && Plugin.SpeedMotionEnabled.Value, "Editing a preset does not restore unrelated old Custom values");
+Check(Plugin.SpeedMotionEnabled.Value, "Editing a preset does not restore unrelated old Custom values");
 Boot();
 Check(Plugin.Preset.Value == CameraPreset.AceCombat8 && Math.Abs(Plugin.CameraDistanceScale.Value - 0.71f) < 0.001f, "A modified named preset survives restart without reapplying factory values");
 Check(Math.Abs(Plugin.CenteringDelay.Value - 0.72f) < 0.001f, "User-edited preset delay survives restart");
@@ -84,20 +82,7 @@ Plugin.Preset.Value = CameraPreset.AceCombat8;
 Check(Plugin.CameraDistanceScale.Value == 0.8f && Plugin.PitchFollowStrength.Value == 0.12f && Plugin.CenteringEnabled.Value,
     "Only explicitly choosing a preset again reapplies its starting values");
 Check(Math.Abs(Plugin.CenteringDelay.Value - 0.55f) < 0.001f, "Explicit preset re-selection restores the new default delay");
-Plugin.Preset.Value = CameraPreset.Custom;Plugin.TargetingScreenEnabled.Value = true;
-Plugin.TargetingScreenXPercent.Value = 77f;
-Plugin.TargetingScreenYPercent.Value = 23f;
-Plugin.TargetingScreenWidthPercent.Value = 30f;
-Plugin.Preset.Value = CameraPreset.AceCombat8;
-Check(Plugin.TargetingScreenEnabled.Value && Plugin.TargetingScreenWidthPercent.Value == 30f, "Camera presets do not force a different target-screen size or visibility");
 Plugin.Preset.Value = CameraPreset.Custom;
-Check(Plugin.TargetingScreenXPercent.Value == 77f && Plugin.TargetingScreenYPercent.Value == 23f, "Custom restores target-screen placement");
-Boot();
-Check(Plugin.TargetingScreenEnabled.Value && Plugin.TargetingScreenWidthPercent.Value == 30f, "Target-screen visibility and size survive restart");
-Check(Plugin.TargetingScreenXPercent.Value == 77f && Plugin.TargetingScreenYPercent.Value == 23f, "Target-screen position survives restart");
-Plugin.Preset.Value = CameraPreset.Custom;
-Plugin.Compass.Value = HudAttachment.Aircraft;
-Plugin.Waterline.Value = HudAttachment.Hidden;
 Plugin.WeaponCameraToggle.Value = true;
 Plugin.WeaponCameraImpactSeconds.Value = 1.15f;
 Plugin.WeaponCameraDistanceScale.Value = 1.4f;
@@ -106,21 +91,13 @@ Plugin.WeaponCameraWreckageSeconds.Value = 2.5f;
 Plugin.WeaponCameraImpactShake.Value = 0.2f;
 Plugin.WeaponCameraHideHud.Value = true;
 Plugin.Preset.Value = CameraPreset.AceCombat8;
-Check(Plugin.LeftInstruments.Value == HudAttachment.Camera && Plugin.RightInstruments.Value == HudAttachment.Camera,
-    "Ace presets still apply camera-fixed side instruments");
-Check(Plugin.Compass.Value == HudAttachment.Aircraft && Plugin.Waterline.Value == HudAttachment.Hidden,
-    "Applying a camera preset preserves independent compass/waterline choices");
 Check(Plugin.WeaponCameraToggle.Value && Math.Abs(Plugin.WeaponCameraImpactSeconds.Value - 1.15f) < 0.001f,
     "Camera presets preserve weapon-view input and cinematic preferences");
 Check(Plugin.WeaponCameraFollowHitTarget.Value && Plugin.WeaponCameraWreckageSeconds.Value == 2.5f
     && Plugin.WeaponCameraImpactShake.Value == 0.2f && Plugin.WeaponCameraHideHud.Value,
     "Camera presets preserve aftermath duration, shake and HUD-hiding preferences");
 Plugin.Preset.Value = CameraPreset.WarThunder;
-Check(Plugin.Compass.Value == HudAttachment.Aircraft && Plugin.Waterline.Value == HudAttachment.Hidden,
-    "Trying another preset cannot silently force compass/waterline to Camera");
 Boot();
-Check(Plugin.Compass.Value == HudAttachment.Aircraft && Plugin.Waterline.Value == HudAttachment.Hidden,
-    "Independent HUD attachment choices survive restart");
 Check(Plugin.WeaponCameraToggle.Value && Math.Abs(Plugin.WeaponCameraDistanceScale.Value - 1.4f) < 0.001f,
     "Weapon camera preferences survive main-config restart");
 Check(Plugin.WeaponCameraFollowHitTarget.Value && Plugin.WeaponCameraWreckageSeconds.Value == 2.5f
@@ -139,11 +116,8 @@ Check(Plugin.LevelHorizonByDefault.Value && Plugin.LevelHorizonStyle.Value == Le
     "Orbit selects the steady level-horizon rig");
 Check(!Plugin.SpeedMotionEnabled.Value && !Plugin.PitchFollowEnabled.Value && !Plugin.CenteringEnabled.Value,
     "Orbit starts without cinematic motion or automatic centering");
-Check(Plugin.LeftInstruments.Value == HudAttachment.Camera && Plugin.RightInstruments.Value == HudAttachment.Camera,
-    "Orbit includes camera-attached flight instruments");
-Check(Plugin.WeaponCameraToggle.Value && Plugin.WeaponCameraHideHud.Value
-    && Plugin.Compass.Value == HudAttachment.Aircraft && Plugin.Waterline.Value == HudAttachment.Hidden,
-    "Orbit preserves independent weapon-camera and compass/waterline preferences");
+Check(Plugin.WeaponCameraToggle.Value && Plugin.WeaponCameraHideHud.Value,
+    "Orbit preserves independent weapon-camera preferences");
 Boot();
 Check(Plugin.Preset.Value == CameraPreset.Orbit && Plugin.LevelHorizonStyle.Value == LevelCameraStyle.Orbit,
     "Orbit and its level-horizon style survive restart");

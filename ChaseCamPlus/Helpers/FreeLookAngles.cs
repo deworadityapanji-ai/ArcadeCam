@@ -27,6 +27,17 @@ internal static class FreeLookAngles
     internal static float StepTilt(float current, float desired, float blend, float baseElevation) =>
         ClampTilt(current + (ClampTilt(desired, baseElevation) - current) * Math.Max(0f, Math.Min(1f, blend)), baseElevation);
 
+    // The tracker supplies a forward direction. Using it discards head roll.
+    internal static Vector2 HeadOffset(Vector3 forward, float scale, bool invertPitch, bool wrapYaw = true)
+    {
+        float yaw = (float)(Math.Atan2(forward.x, forward.z) * 180.0 / Math.PI);
+        float pitch = -Elevation(forward, Vector3.up);
+        return new Vector2(wrapYaw ? Wrap(yaw * scale) : yaw * scale, pitch * scale * (invertPitch ? -1f : 1f));
+    }
+
+    internal static Vector2 CombineHeadLook(float pan, float tilt, Vector2 head, float baseElevation) =>
+        new Vector2(Wrap(pan + head.x), ClampTilt(tilt + head.y, baseElevation));
+
     // Express a world viewing direction in a new orbit frame. Reusing the old
     // angle numbers after a horizon switch points somewhere else when banked.
     internal static Vector2 Rebase(Vector3 direction, Vector3 baseForward, Vector3 up)

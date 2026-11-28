@@ -170,7 +170,7 @@ internal static class WeaponCamera
         if (_startPending)
         {
             _position = cam.transform.GlobalPosition(); _rotation = cam.transform.rotation;
-            _fov = cam.mainCamera.fieldOfView; _right = cam.transform.right;
+            _fov = PlayerZoom.BaseFieldOfView(cam.mainCamera); _right = cam.transform.right;
             _startPending = false;
         }
         float dt = Mathf.Max(0f, Time.deltaTime);
@@ -265,7 +265,7 @@ internal static class WeaponCamera
             // The destination continues to follow the live aircraft while returning.
             _position = Vector3.Lerp(_returnPosition.ToLocalPosition(), cam.transform.position, blend).ToGlobalPosition();
             _rotation = Quaternion.Slerp(_returnRotation, cam.transform.rotation, blend);
-            _fov = Mathf.Lerp(_returnFov, cam.mainCamera.fieldOfView, blend);
+            _fov = Mathf.Lerp(_returnFov, PlayerZoom.BaseFieldOfView(cam.mainCamera), blend);
         }
         _posePhase = State.Phase;
         _prepared = true;
@@ -318,7 +318,8 @@ internal static class WeaponCamera
             if (SkyAnchors[i].Node == null) continue;
             SkyAnchors[i].Node.SetPositionAndRotation(SkyAnchors[i].Position.ToLocalPosition() + delta, SkyAnchors[i].Rotation);
         }
-        camera.fieldOfView = _fov;
+        // Carry only the fading remainder of player zoom across the cut.
+        camera.fieldOfView = _fov / PlayerZoom.Amount;
         camera.nearClipPlane = Mathf.Min(_baseNearClip, 0.1f);
         try
         {

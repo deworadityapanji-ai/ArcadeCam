@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../ChaseCamPlus/Helpers/FreeLookInputState.cs" Link="FreeLookInputState.cs" />
+    <Compile Include="../../ChaseCamPlus/Helpers/ZoomInputState.cs" Link="ZoomInputState.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/TargetLookBlend.cs" Link="TargetLookBlend.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/CameraCentering.cs" Link="CameraCentering.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/ChaseEntryPolicy.cs" Link="ChaseEntryPolicy.cs" />
@@ -29,6 +30,9 @@
     <Compile Include="../../ChaseCamPlus/Helpers/StableActionId.cs" Link="StableActionId.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/ViewReturnBlend.cs" Link="ViewReturnBlend.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/FreeLookAngles.cs" Link="FreeLookAngles.cs" />
+    <Compile Include="../../ChaseCamPlus/Helpers/HudViewPlacement.cs" Link="HudViewPlacement.cs" />
+    <Compile Include="../../ChaseCamPlus/Helpers/HudViewCycle.cs" Link="HudViewCycle.cs" />
+    <Compile Include="../../ChaseCamPlus/Helpers/HudViewLook.cs" Link="HudViewLook.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/WeaponCameraState.cs" Link="WeaponCameraState.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/WeaponCameraMotion.cs" Link="WeaponCameraMotion.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/WeaponCameraFollow.cs" Link="WeaponCameraFollow.cs" />

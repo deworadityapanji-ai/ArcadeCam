@@ -3,6 +3,7 @@ using System.Reflection.Emit;
 using ArcadeCam;
 using ArcadeCam.Helpers;
 using ArcadeCam.Patches;
+using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -87,6 +88,86 @@ string pluginPath = args.Length > 1 ? args[1] : Path.GetFullPath(Path.Combine(
     AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "..",
     "ChaseCamPlus", "bin", "Debug", "net472", "ArcadeCam.dll"));
 var pluginAssembly = Assembly.LoadFrom(pluginPath);
+MethodBase HudRenderTarget(string patchName) => (MethodBase)AccessTools.Method(
+    pluginAssembly.GetType("ArcadeCam.Patches." + patchName, true), "TargetMethod").Invoke(null, null);
+var worldRender = HudRenderTarget("HudViewWorldRender");
+Check(worldRender?.GetParameters()[1].ParameterType.GetElementType()?.FullName
+    == "UnityEngine.Rendering.Universal.CameraData"
+    && PatchProcessor.GetOriginalInstructions(worldRender).Any(code => code.operand is MethodInfo method
+        && method.DeclaringType == typeof(UnityEngine.Rendering.ScriptableRenderContext) && method.Name == "Cull"),
+    "HUD aircraft suppression wraps the installed URP method that culls and draws each camera");
+Check(HudRenderTarget("HudViewForwardOpaqueDraw")?.Name == "ExecutePass"
+    && HudRenderTarget("HudViewDeferredOpaqueDraw")?.Name == "ExecutePass",
+    "HUD visibility diagnostics find the installed forward and deferred opaque passes");
+var playerZoomType = pluginAssembly.GetType("ArcadeCam.Helpers.PlayerZoom", true);
+var hudViewStateType = pluginAssembly.GetType("ArcadeCam.Helpers.HudViewState", true);
+var menuCanvasField = AccessTools.Field(typeof(GameplayUI), "menuCanvas");
+var flightUiGuards = new[] { AccessTools.Method(playerZoomType, "GameMenuBlockReason"),
+    AccessTools.Method(playerZoomType, "FlightModalBlockReason"), AccessTools.Method(hudViewStateType, "SyncHud") };
+Check(flightUiGuards.All(method => !PatchProcessor.GetOriginalInstructions(method)
+    .Any(code => code.LoadsField(menuCanvasField))),
+    "An enabled menu canvas cannot block the HUD key or deactivate the stock HUD in flight");
+var hudViewUpdater = pluginAssembly.GetType("ArcadeCam.Helpers.HudViewLateUpdater", true);
+Check((int)hudViewUpdater.GetCustomAttributesData().Single(attribute =>
+    attribute.AttributeType == typeof(DefaultExecutionOrder)).ConstructorArguments[0].Value > 10001,
+    "HUD-view activation is reconciled after UI Plus visibility");
+var nativeLateUpdate = PatchProcessor.GetOriginalInstructions(
+    AccessTools.Method(typeof(CameraStateManager), "LateUpdate")).ToList();
+int nativeCameraUpdate = nativeLateUpdate.FindIndex(code =>
+    code.Calls(AccessTools.Method(typeof(CameraBaseState), nameof(CameraBaseState.UpdateState))));
+int nativeOriginShift = nativeLateUpdate.FindIndex(code =>
+    code.Calls(AccessTools.Method(typeof(CameraStateManager), nameof(CameraStateManager.CheckOriginShift))));
+Check(nativeCameraUpdate >= 0 && nativeOriginShift > nativeCameraUpdate,
+    "The camera finishes its native view update before Steady HUD can replay at the origin shift");
+var fovGetter = AccessTools.PropertyGetter(typeof(Camera), nameof(Camera.fieldOfView));
+var fovSetter = AccessTools.PropertySetter(typeof(Camera), nameof(Camera.fieldOfView));
+Check(!nativeLateUpdate.Skip(nativeOriginShift + 1).Any(code => code.Calls(fovGetter) || code.Calls(fovSetter)),
+    "LateUpdate has no further FOV work after publishing zoom for the HUD");
+var zoomPatch = pluginAssembly.GetType("ArcadeCam.Patches.ZoomLookPatches", true);
+var zoomTargets = (IEnumerable<MethodBase>)AccessTools.Method(zoomPatch, "TargetMethods").Invoke(null, null);
+Check(zoomTargets.SequenceEqual(new[]
+{
+    AccessTools.Method(typeof(CameraCockpitState), nameof(CameraCockpitState.UpdateState)),
+    AccessTools.Method(typeof(CameraOrbitState), "Inputs")
+}), "Zoom targets native cockpit and orbit look");
+Check(!AccessTools.GetDeclaredMethods(zoomPatch).Any(method => method.Name == "Transpiler"
+    || method.IsDefined(typeof(HarmonyTranspiler), false)), "Zoom leaves the native look IL available to other mods");
+var zoomAmount = AccessTools.PropertySetter(pluginAssembly.GetType("ArcadeCam.Helpers.PlayerZoom", true), "Amount");
+var lookSetting = AccessTools.Field(pluginAssembly.GetType("ArcadeCam.Plugin", true), "ZoomSlowsLook");
+var config = new ConfigFile(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".cfg"), false) { SaveOnConfigSet = false };
+var slowLook = config.Bind("Zoom", "ZoomSlowsLook", true);
+lookSetting.SetValue(null, slowLook);
+var zoomPrefix = AccessTools.Method(zoomPatch, "Prefix");
+var zoomFinalizer = AccessTools.Method(zoomPatch, "Finalizer");
+object BeginZoomLook()
+{
+    var patchArgs = new object[] { null };
+    zoomPrefix.Invoke(null, patchArgs);
+    return patchArgs[0];
+}
+PlayerSettings.viewSensitivity = 0.75f;
+Check(BeginZoomLook() == null && PlayerSettings.viewSensitivity == 0.75f,
+    "Unity magnification leaves sensitivity untouched");
+zoomAmount.Invoke(null, new object[] { 2.5f });
+slowLook.Value = false;
+Check(BeginZoomLook() == null && PlayerSettings.viewSensitivity == 0.75f,
+    "Disabling look slowdown leaves sensitivity untouched while zoomed");
+slowLook.Value = true;
+var outer = BeginZoomLook();
+Check((float)outer == 0.75f && Math.Abs(PlayerSettings.viewSensitivity - 0.3f) < 0.00001f,
+    "The prefix saves and scales native sensitivity");
+var inner = BeginZoomLook();
+zoomFinalizer.Invoke(null, new[] { inner, null });
+Check(inner == null && Math.Abs(PlayerSettings.viewSensitivity - 0.3f) < 0.00001f,
+    "A reentrant native camera call neither scales again nor restores the outer value");
+var cameraError = new InvalidOperationException("Test camera failure");
+Check(ReferenceEquals(zoomFinalizer.Invoke(null, new[] { outer, cameraError }), cameraError)
+    && PlayerSettings.viewSensitivity == 0.75f, "The finalizer restores sensitivity and preserves a camera exception");
+var next = BeginZoomLook();
+zoomFinalizer.Invoke(null, new[] { next, null });
+Check(next != null && PlayerSettings.viewSensitivity == 0.75f,
+    "A subsequent call can scale and restore sensitivity on normal return");
+zoomAmount.Invoke(null, new object[] { 1f });
 var weaponType = pluginAssembly.GetType("ArcadeCam.Helpers.WeaponCamera", true);
 var restoreHud = AccessTools.Method(weaponType, "RestoreHud");
 foreach (string boundary in new[] { "EndFrame", "EndRender", "BeforeCameraUpdate" })

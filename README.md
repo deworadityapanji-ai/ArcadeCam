@@ -8,6 +8,9 @@ The aim is a more familiar, customizable view of the action while keeping the ga
 
 ## Features
 
+- **Button zoom:** hold to smoothly magnify cockpit, chase or orbit view. Toggle mode, magnification, transition time and look slowdown are configurable.
+- **Nose HUD view:** fly from a camera near the nose with the stock flight HUD, free look and optional head tracking.
+
 - **Free look and target tracking:** toggle or hold to look around, follow your selected target, and smoothly recenter the camera.
 - **Two horizon styles:** switch between a camera that follows the aircraft's roll and one that keeps the horizon level.
 - **Orbit option:** upright, aircraft-centered framing following horizontal travel, with free look, recentering, target tracking and weapon camera. Choose the Orbit preset for a steady view without cinematic drift or added speed/pitch motion.
@@ -56,17 +59,41 @@ No new bindings are assigned automatically. Flight axes stay independent of came
 | Action | Function |
 | --- | --- |
 | ArcadeCam Free Look | Toggle free look, or use the optional hold mode. |
-| ArcadeCam View Toggle | Switch between cockpit and chase view. |
+| ArcadeCam View Toggle | Cycle cockpit, HUD view and chase. With HUD view out of the cycle, switch between cockpit and chase. |
 | ArcadeCam Cockpit (Hold) | Use cockpit view temporarily while held. |
 | ArcadeCam Horizon Toggle | Switch between aircraft-relative and level-horizon chase. |
 | ArcadeCam Centering Toggle | Turn automatic centering on or off. |
 | ArcadeCam Weapon Camera | Hold to follow the latest live missile/bomb; optional toggle mode. Hold before launching to watch its release. |
+| ArcadeCam Zoom | Hold to zoom, or select Toggle in Configuration Manager. Bind any keyboard, mouse or controller button. |
+| ArcadeCam HUD View | Press in cockpit or chase to enter nose HUD view. Press again to return to your previous view. |
 | Native Pan View / Tilt View / Zoom View | Use your existing view axes and zoom bindings. |
 | Native Center View / Look at Target | Recenter in chase or follow the selected target. |
 
 Keep holding Weapon Camera through impact to watch the explosion and, when available, the damaged target or wreckage. Release to return; in toggle mode, press again. **WeaponCameraHideHud** hides the native HUD during the full sequence. **WeaponCameraImpactShake** adjusts the explosion kick, including an off setting.
 
 See [configuration details](docs/CONFIGURATION.md), [building from source](docs/BUILDING.md), and [testing notes](docs/TESTING.md).
+
+### Nose HUD view settings
+
+In **ArcadeCam > HUD View** in Configuration Manager, `EnableHudView` defaults to on. Bind **ArcadeCam HUD View** in Flight Controls to use it. **HUD View Forward Offset** defaults to 0.25 m ahead of the estimated nose and ranges from 0 to 5 m. The view uses the game's cockpit FOV and supports **ArcadeCam Zoom**.
+
+`HudViewInViewCycle` is on by default. A short press of the game's **Switch View** moves from cockpit to HUD view, then to chase and onward through the native cycle. **ArcadeCam View Toggle** cycles cockpit → HUD view → chase → cockpit. Turn the option off to enter HUD view only with its dedicated binding.
+
+- `HudViewFreeLook` uses **ArcadeCam Free Look** and the same Pan View and Tilt View bindings as chase. The camera turns in place at the nose. Press the game's **Center View** action to reset manual look.
+- `HudViewFreeLookOnEntry` starts free look automatically in HUD view when **ToggleFreeLook** is on. It defaults to on. Hold mode still requires holding the Free Look binding.
+- `HudViewShowAircraft` keeps the aircraft visible in HUD view. It defaults to off.
+- `HudViewHeadTracking` uses the game's enabled head tracker with the shared `HeadTrackChaseScale` and pitch inversion. Head angles add to manual look.
+- `HudViewCentering` returns manual look to center after input stops. It has its own switch and uses the chase centering delay and strength. All three settings default to on. The stock aiming cues still project forward and can move off-screen as you look aside.
+
+### Chase head tracking
+
+Enable TrackIR in the game's Controls settings. Head turns orbit the aircraft in ArcadeCam chase view alongside mouse and stick free look. These options are under **ArcadeCam > Chase Free Look** in BepInEx Configuration Manager.
+
+| Setting | Effect |
+| --- | --- |
+| `HeadTrackChase` | Use the game's tracker in chase view. On by default. |
+| `HeadTrackChaseScale` | Orbit angle multiplier. Defaults to 1.5× and ranges from 0.5× to 4×. |
+| `HeadTrackChaseInvertPitch` | Reverse vertical head movement. Off by default. |
 
 ## Credits
 

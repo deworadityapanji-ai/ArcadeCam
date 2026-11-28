@@ -14,6 +14,7 @@ public class CameraChaseStatePatches
     private static float _desiredTilt;
     private static float _pan;
     private static float _tilt;
+    private static Vector2 _headLook;
     private static bool _wasFreeLookActive;
     private static bool _wasLookingAtTarget;
     private static bool _recenterRequested;
@@ -47,6 +48,7 @@ public class CameraChaseStatePatches
         _desiredTilt = 0f;
         _pan = 0f;
         _tilt = 0f;
+        _headLook = Vector2.zero;
         _wasFreeLookActive = false;
         _wasLookingAtTarget = false;
         _recenterRequested = false;
@@ -263,6 +265,8 @@ public class CameraChaseStatePatches
             else if (active && !recentered)
             {
                 float invert = PlayerSettings.viewInvertPitch ? -1f : 1f;
+                panInput = PlayerZoom.ScaleLook(panInput);
+                tiltInput = PlayerZoom.ScaleLook(tiltInput);
                 float sensitivity = PlayerSettings.viewSensitivity * Plugin.FreeLookSensitivity.Value;
                 _desiredPan += wtMouseLook ? panInput * Plugin.FreeLookSensitivity.Value : panInput * 120f * sensitivity * dt;
                 _desiredTilt += wtMouseLook ? tiltInput * Plugin.FreeLookSensitivity.Value : tiltInput * 120f * sensitivity * dt * invert;
@@ -291,23 +295,42 @@ public class CameraChaseStatePatches
             _desiredTilt = FreeLookAngles.ClampTilt(_desiredTilt, baseElevation);
             _tilt = FreeLookAngles.StepTilt(_tilt, _desiredTilt, t, baseElevation);
 
+            if (WeaponCamera.IsDisplaying || KillCam.Active)
+                _headLook = Vector2.zero;
+            else
+            {
+                // Smooth head pose separately so centering and retained free-look
+                // angles only ever act on mouse and stick input.
+                Vector2 head = inputAllowed ? ChaseHeadTracking.Read(cam) : Vector2.zero;
+                _headLook = new Vector2(FreeLookAngles.Step(_headLook.x, head.x, t),
+                    Mathf.Lerp(_headLook.y, head.y, t));
+                if (head == Vector2.zero && _headLook.sqrMagnitude < 0.0001f)
+                    _headLook = Vector2.zero;
+            }
+            bool hasHeadOffset = _headLook.sqrMagnitude > 0f;
+            Vector2 orbitLook = hasHeadOffset
+                ? FreeLookAngles.CombineHeadLook(_pan, _tilt, _headLook, baseElevation)
+                : new Vector2(_pan, _tilt);
+
             Vector3 pivot = cam.cameraPivot.position;
             Vector3 offset = cam.transform.position - pivot;
-            if ((Mathf.Abs(_pan) >= 0.01f || Mathf.Abs(_tilt) >= 0.01f)
+            if ((Mathf.Abs(orbitLook.x) >= 0.01f || Mathf.Abs(orbitLook.y) >= 0.01f)
                 && offset.sqrMagnitude >= 0.0001f)
             {
                 // Build an upright orbit frame before pitching. The limit includes the
                 // native camera elevation, so a raised/tilted rig cannot cross a pole.
                 Quaternion basis = Quaternion.LookRotation(cam.transform.forward, orbitUp);
-                Quaternion orbit = Quaternion.AngleAxis(_pan, orbitUp)
-                                   * Quaternion.AngleAxis(_tilt, basis * Vector3.right);
+                Quaternion orbit = Quaternion.AngleAxis(orbitLook.x, orbitUp)
+                                   * Quaternion.AngleAxis(orbitLook.y, basis * Vector3.right);
                 cam.transform.position = pivot + orbit * offset;
                 cam.transform.rotation = orbit * basis;
                 KeepOutOfTerrain(cam, pivot);
             }
 
             // Remember manual directions before target tracking/centering overlays.
-            _lastLookDirection = cam.transform.forward;
+            _lastLookDirection = hasHeadOffset
+                ? FreeLookAngles.Direction(_pan, _tilt, baseForward, orbitUp)
+                : cam.transform.forward;
             _lastDesiredDirection = FreeLookAngles.Direction(_desiredPan, _desiredTilt,
                 // The orbit was applied to this frame's native base forward.
                 baseForward, orbitUp);

@@ -15,6 +15,7 @@ public class Plugin : BaseUnityPlugin
     internal static new ManualLogSource Logger;
     public static Plugin Instance;
     private ChaseHudUpdater _hudUpdater;
+    private HudViewLateUpdater _hudViewUpdater;
 
     // BepInEx writes config sections in alphabetical order and ignores the order they were bound in;
     // keys *within* a section do keep their bind order. So the order these are declared in controls
@@ -34,6 +35,21 @@ public class Plugin : BaseUnityPlugin
     private const string SectionGeometry = "Chase Position";
 
     public static ConfigEntry<bool> EnableArcadeCam;
+    internal const string ACTION_ZOOM = "ArcadeCam::Zoom";
+    internal static int ZoomActionId = -1;
+    internal static ConfigEntry<ZoomMode> ZoomModeSetting;
+    internal static ConfigEntry<float> ZoomFactor, ZoomTime;
+    internal static ConfigEntry<bool> ZoomSlowsLook;
+    internal const string ACTION_HUD_VIEW = "ArcadeCam::HudView";
+    internal static int HudViewActionId = -1;
+    internal static ConfigEntry<bool> EnableHudView;
+    internal static ConfigEntry<bool> HudViewInViewCycle;
+    internal static ConfigEntry<bool> HudViewFreeLook, HudViewHeadTracking, HudViewCentering;
+    internal static ConfigEntry<bool> HudViewFreeLookOnEntry;
+    internal static ConfigEntry<bool> HudViewShowAircraft;
+    internal static ConfigEntry<float> HudViewForwardOffset;
+    internal static ConfigEntry<bool> HeadTrackChase, HeadTrackChaseInvertPitch;
+    internal static ConfigEntry<float> HeadTrackChaseScale;
     public static ConfigEntry<CameraPreset> Preset;
     public static ConfigEntry<bool> WTMouseAimSupport;
     internal static bool IsActive { get; private set; }
@@ -284,6 +300,37 @@ public class Plugin : BaseUnityPlugin
             "Keep the last viewing angle when free look ends. Turn off to ease back to center. "
             + "Leaving chase view resets the angle. Applies immediately.");
 
+        HeadTrackChase = Config.Bind(SectionFreeLook, "HeadTrackChase", true,
+            "Use the game's enabled head tracker to orbit the aircraft in chase view.");
+        HeadTrackChaseScale = Config.Bind(SectionFreeLook, "HeadTrackChaseScale", 1.5f,
+            new ConfigDescription("Multiply head yaw and pitch to set the chase orbit angle.",
+                new AcceptableValueRange<float>(0.5f, 4f)));
+        HeadTrackChaseInvertPitch = Config.Bind(SectionFreeLook, "HeadTrackChaseInvertPitch", false,
+            "Reverse vertical head tracking in chase view.");
+
+        EnableHudView = Config.Bind("HUD View", "EnableHudView", true, "Allow the ArcadeCam HUD View binding in cockpit and chase.");
+        HudViewInViewCycle = Config.Bind("HUD View", "HudViewInViewCycle", true,
+            "Include HUD view when cycling views. Turn off to enter HUD view only with its own binding.");
+        HudViewFreeLook = Config.Bind("HUD View", "HudViewFreeLook", true,
+            "Allow ArcadeCam Free Look to turn the camera in HUD view.");
+        HudViewFreeLookOnEntry = Config.Bind("HUD View", "HudViewFreeLookOnEntry", true,
+            "Start HUD view with free look active when ArcadeCam Free Look uses toggle mode.");
+        HudViewShowAircraft = Config.Bind("HUD View", "HudViewShowAircraft", false,
+            "Keep the aircraft visible in HUD view.");
+        HudViewHeadTracking = Config.Bind("HUD View", "HudViewHeadTracking", true,
+            "Turn the HUD-view camera with the game's enabled head tracker. Uses the chase tracker scale and pitch inversion.");
+        HudViewCentering = Config.Bind("HUD View", "HudViewCentering", true,
+            "Return manual look to center when look input stops. Uses the chase centering delay and strength.");
+        HudViewForwardOffset = Config.Bind("HUD View", "HUD View Forward Offset", 0.25f,
+            new ConfigDescription("Distance in meters forward of the estimated nose.",
+                new AcceptableValueRange<float>(0f, 5f)));
+
+        ZoomFactor = Config.Bind("Zoom", "ZoomFactor", 2.5f,
+            new ConfigDescription("Divide the current field of view by this amount at full zoom.", new AcceptableValueRange<float>(1.5f, 6f)));
+        ZoomModeSetting = Config.Bind("Zoom", "ZoomMode", ZoomMode.Hold, "Hold to zoom, or toggle zoom with each press.");
+        ZoomTime = Config.Bind("Zoom", "ZoomTime", 0.15f,
+            new ConfigDescription("Seconds to zoom fully in or out. Zero changes the view instantly.", new AcceptableValueRange<float>(0f, 1f)));
+        ZoomSlowsLook = Config.Bind("Zoom", "ZoomSlowsLook", true, "Slow mouse and stick camera look in proportion to the current zoom.");
         FreeLookSensitivity = Config.Bind(
             SectionOther,
             "FreeLookSensitivity",
@@ -314,8 +361,10 @@ public class Plugin : BaseUnityPlugin
             WtMouseAimCompatibility.Initialize(harmony);
             WTMouseAimSupport.SettingChanged += WtMouseAimCompatibility.SettingsChanged;
             WeaponCamera.Initialize(harmony);
+            HudViewVisibility.Initialize();
             KillCam.Initialize(harmony);
             _hudUpdater = gameObject.AddComponent<ChaseHudUpdater>();
+            _hudViewUpdater = gameObject.AddComponent<HudViewLateUpdater>();
         }
         else
         {
@@ -326,9 +375,14 @@ public class Plugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        IsActive = false;
+        HudViewVisibility.Dispose();
+        PlayerZoom.Dispose();
+        HudViewState.Dispose();
         if (WTMouseAimSupport != null) WTMouseAimSupport.SettingChanged -= WtMouseAimCompatibility.SettingsChanged;
         WtMouseAimCompatibility.Dispose();
         if (_hudUpdater != null) Destroy(_hudUpdater);
+        if (_hudViewUpdater != null) Destroy(_hudViewUpdater);
         WeaponCamera.Dispose();
     }
 
@@ -341,6 +395,7 @@ public class Plugin : BaseUnityPlugin
         CameraToggle.Poll();
         CinematicCamera.Poll();
         CockpitHold.Poll();
+        HudViewState.Poll();
         HierarchyDump.Poll();
     }
 }

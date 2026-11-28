@@ -14,6 +14,8 @@ public static class PatchHelper
     public static CameraMode EffectiveCameraMode()
     {
         CameraMode actual = CameraStateManager.cameraMode;
+        if (actual == CameraMode.cockpit && HudViewState.IsManualLookActive(SceneSingleton<CameraStateManager>.i))
+            return CameraMode.chase;
         // WT captures raw mouse for aiming; never also accumulate those deltas
         // into the native virtual joystick during the optional compatibility mode.
         if (WtMouseAimCompatibility.OwnsChase()) return actual;
@@ -47,7 +49,7 @@ public static class PatchHelper
         if (cam == null)
             return PlayerSettings.defaultFoV;
 
-        return cam.currentState == cam.cockpitState
+        return cam.currentState == cam.cockpitState || HudViewState.IsCurrent(cam)
             ? PlayerSettings.defaultFoV
             : PlayerSettings.defaultExternalFoV;
     }
@@ -79,7 +81,7 @@ public static class PatchHelper
         // Opened in chase whichever way TurretAim is set: with it on the turret follows the
         // camera, with it off it still needs to be told to sit on the nose rather than be left
         // frozen. What the turret is actually given is decided in AimDirection.
-        if (cam.currentState == cam.chaseState)
+        if (cam.currentState == cam.chaseState || HudViewState.IsCurrent(cam))
             return cam.currentState;
 
         return cam.cockpitState;

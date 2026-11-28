@@ -49,7 +49,9 @@ static class RewiredAwakePatches
             Store = id => Plugin.CameraRollActionId = id
         },
         new ActionDefinition { Name = Plugin.ACTION_CENTERING_TOGGLE, Descriptive = "ArcadeCam Centering Toggle", Store = id => Plugin.CenteringToggleActionId = id },
-        new ActionDefinition { Name = Plugin.ACTION_WEAPON_CAMERA, Descriptive = "ArcadeCam Weapon Camera", Store = id => Plugin.WeaponCameraActionId = id }
+        new ActionDefinition { Name = Plugin.ACTION_WEAPON_CAMERA, Descriptive = "ArcadeCam Weapon Camera", Store = id => Plugin.WeaponCameraActionId = id },
+        new ActionDefinition { Name = Plugin.ACTION_ZOOM, Descriptive = "ArcadeCam Zoom", Store = id => Plugin.ZoomActionId = id },
+        new ActionDefinition { Name = Plugin.ACTION_HUD_VIEW, Descriptive = "ArcadeCam HUD View", Store = id => Plugin.HudViewActionId = id }
     };
 
     [HarmonyPrefix]

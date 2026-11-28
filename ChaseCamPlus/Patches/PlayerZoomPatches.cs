@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using ArcadeCam.Helpers;
+using HarmonyLib;
+
+namespace ArcadeCam.Patches;
+
+[HarmonyPatch(typeof(CameraStateManager), "LateUpdate")]
+internal static class PlayerZoomLateUpdate
+{
+    private static CameraStateManager _pendingCamera;
+
+    [HarmonyPriority(Priority.First)]
+    static void Prefix(CameraStateManager __instance)
+    {
+        if (PlayerZoom.BeginCameraUpdate(__instance)) _pendingCamera = __instance;
+    }
+
+    [HarmonyPriority(Priority.First)]
+    static void Postfix(CameraStateManager __instance) => Finish(__instance, advanceZoom: true);
+
+    internal static void Finish(CameraStateManager cam, bool advanceZoom)
+    {
+        if (_pendingCamera == null || _pendingCamera != cam) return;
+        _pendingCamera = null;
+        try
+        {
+            if (advanceZoom)
+            {
+                KillCam.Tick(cam);
+                PlayerZoom.Tick(cam);
+            }
+        }
+        finally { PlayerZoom.EndCameraUpdate(cam); }
+    }
+
+    // Reapply the saved zoom if the native update throws before the postfix.
+    [HarmonyPriority(Priority.First)]
+    static Exception Finalizer(CameraStateManager __instance, Exception __exception)
+    {
+        Finish(__instance, advanceZoom: false);
+        return __exception;
+    }
+}
+
+[HarmonyPatch(typeof(CameraStateManager), nameof(CameraStateManager.CheckOriginShift))]
+internal static class PlayerZoomBeforeOriginShift
+{
+    // LateUpdate has finished positioning the camera and updating FOV at this point.
+    // UI Plus can replay Steady HUD markers before the origin moves, so publish the
+    // zoom before its prefix. Calls from the weapon render have no pending update.
+    [HarmonyPriority(Priority.First + 1)]
+    static void Prefix(CameraStateManager __instance) => PlayerZoomLateUpdate.Finish(__instance, advanceZoom: true);
+}
+
+[HarmonyPatch]
+internal static class PlayerZoomCameraChanges
+{
+    static IEnumerable<MethodBase> TargetMethods()
+    {
+        // View switches copy the main camera's FOV into desiredFOV. Following-unit
+        // changes can also write an FOV from LeaveState before switching views.
+        yield return AccessTools.Method(typeof(CameraStateManager), nameof(CameraStateManager.SwitchState));
+        yield return AccessTools.Method(typeof(CameraStateManager), nameof(CameraStateManager.SetFollowingUnit));
+        yield return AccessTools.Method(typeof(CameraStateManager), nameof(CameraStateManager.SetDesiredFoV));
+    }
+
+    [HarmonyPriority(Priority.First)]
+    static void Prefix(CameraStateManager __instance, out bool __state) =>
+        __state = PlayerZoom.BeginCameraUpdate(__instance);
+
+    [HarmonyPriority(Priority.First)]
+    static Exception Finalizer(CameraStateManager __instance, bool __state, Exception __exception)
+    {
+        if (__state) PlayerZoom.EndCameraUpdate(__instance);
+        return __exception;
+    }
+}

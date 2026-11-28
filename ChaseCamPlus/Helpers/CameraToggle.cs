@@ -1,7 +1,7 @@
 namespace ArcadeCam.Helpers;
 
 /// <summary>
-/// One key that swaps between the cockpit and the chase camera.
+/// Cycles the player views, with an optional stop at HUD view after the cockpit.
 ///
 /// From any *other* camera — orbit, TV, free, relative — it returns to the cockpit rather than doing
 /// nothing. A key you press mid-fight should never be inert, and "put me back at the controls" is
@@ -18,10 +18,18 @@ public static class CameraToggle
         if (player == null || !player.GetButtonDown(Plugin.ToggleActionId))
             return;
 
-        Toggle();
+        CameraStateManager cam = SceneSingleton<CameraStateManager>.i;
+        // With both bindings on the same button, the native action owns the press
+        // and release. Otherwise a single tap would advance the cycle twice.
+        if (cam != null && (cam.currentState == cam.cockpitState || cam.currentState == cam.chaseState
+                || HudViewState.IsCurrent(cam))
+            && Plugin.HudViewInViewCycle.Value && HudViewState.Available(cam) && player.GetButtonDown("Switch View"))
+            return;
+
+        Toggle(cam);
     }
 
-    private static void Toggle()
+    private static void Toggle(CameraStateManager cam)
     {
         // The game's own "is the player actually flying" flag, checked by both the cockpit and chase
         // states before they read any input. Deferring to it means menus, the map, the radial menu
@@ -29,7 +37,6 @@ public static class CameraToggle
         if (!GameManager.flightControlsEnabled)
             return;
 
-        CameraStateManager cam = SceneSingleton<CameraStateManager>.i;
         if (cam == null)
             return;
 
@@ -37,6 +44,10 @@ public static class CameraToggle
         // chase state suppresses its own numpad shortcuts under the same condition.
         CameraControlUI picker = SceneSingleton<CameraControlUI>.i;
         if (picker != null && picker.isOpen)
+            return;
+
+        if ((cam.currentState == cam.cockpitState || HudViewState.IsCurrent(cam))
+            && !PlayerZoom.FlightModalOpen() && HudViewState.TryTransition(cam, HudViewTransition.ViewToggle))
             return;
 
         if (cam.currentState == cam.cockpitState)

@@ -23,10 +23,3 @@ internal static class CancelWeaponViewOnUnitSwitch
     [HarmonyPrefix]
     static void Prefix(CameraStateManager __instance) => WeaponCamera.CancelFor(__instance);
 }
-
-[HarmonyPatch(typeof(CameraStateManager), "LateUpdate")]
-internal static class RestoreWeaponViewBeforeCameraUpdate
-{
-    [HarmonyPrefix, HarmonyPriority(Priority.First)]
-    static void Prefix(CameraStateManager __instance) => WeaponCamera.BeforeCameraUpdate(__instance);
-}

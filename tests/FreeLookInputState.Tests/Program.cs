@@ -10,7 +10,59 @@ void Expect(bool actual, bool expected, string description)
         throw new Exception(description + $": expected {expected}, got {actual}");
 }
 
+foreach (ZoomMode mode in Enum.GetValues<ZoomMode>())
+{
+    var zoom = new ZoomInputState();
+    zoom.Read(true, false, false, mode);
+    Expect(zoom.Read(true, true, true, mode), true, $"{mode} starts on a press");
+    Expect(zoom.Read(true, true, false, mode), true, $"{mode} continues while held");
+    Expect(zoom.Read(true, false, false, mode), mode == ZoomMode.Toggle, $"{mode} release");
+    Expect(zoom.Read(true, true, true, mode), mode == ZoomMode.Hold, $"{mode} second press");
+    zoom.Read(true, false, false, mode);
+    zoom.Read(true, true, true, mode);
+    Expect(zoom.Read(false, true, false, mode), false, $"{mode} cancels on a blocked view");
+    Expect(zoom.Read(true, true, false, mode), false, $"{mode} stays off across a view switch while held");
+    Expect(zoom.Read(true, false, false, mode), false, $"{mode} stays off on return");
+    Expect(zoom.Read(true, true, true, mode), true, $"{mode} accepts a fresh press");
+
+    zoom = new ZoomInputState();
+    zoom.Read(true, false, false, mode);
+    Expect(zoom.Read(true, true, false, mode), false, $"{mode} cannot start from a held button alone");
+    Expect(zoom.Read(true, true, true, mode, uiOpen: true), false, $"{mode} ignores a press while UI owns input");
+    Expect(zoom.Read(true, true, true, mode), false, $"{mode} ignores a new down signal on the UI closing frame");
+    Expect(zoom.Read(true, true, false, mode), false, $"{mode} ignores the button still held after closing UI");
+    zoom.Read(true, false, false, mode);
+    Expect(zoom.Read(true, true, true, mode), true, $"{mode} accepts a keyboard or controller press after UI closes");
+    Expect(zoom.Read(true, true, false, mode, uiOpen: true), false, $"{mode} cancels when a menu opens");
+
+    zoom = new ZoomInputState();
+    zoom.Read(true, false, false, mode);
+    Expect(zoom.Read(true, false, false, mode, uiOpen: true), false, $"{mode} is idle with the map open");
+    Expect(zoom.Read(true, true, true, mode), false, $"{mode} blocks a click that closes the map before polling");
+    zoom.Read(true, false, false, mode);
+    Expect(zoom.Read(true, true, true, mode, mouseOverUi: true), false, $"{mode} ignores a mouse press over UI");
+    Expect(zoom.Read(true, true, false, mode), false, $"{mode} cannot start by holding a click after leaving UI");
+    zoom.Read(true, false, false, mode);
+    Expect(zoom.Read(true, true, true, mode), true, $"{mode} accepts a fresh non-UI press");
+}
+
 var state = new FreeLookInputState();
+state.Enter(1, startActive: true, toggleMode: true);
+Expect(state.Read(true, true, true, false, 1), false, "Entry activation waits while flight input is blocked");
+Expect(state.Read(true, false, true, true, 2), true, "Entering HUD or chase arms toggle look on the first eligible frame");
+Expect(state.Read(true, true, true, true, 2), true, "The entry frame cannot toggle an automatically armed view back off");
+Expect(state.Read(false, false, true, true, 3), true, "Automatically armed look stays on after release");
+Expect(state.Read(true, true, true, true, 4), false, "The next Free Look press turns the active toggle off");
+state.Enter(5, startActive: false, toggleMode: true);
+Expect(state.Read(false, false, true, true, 6), false, "With automatic entry off, toggle look waits for a press");
+Expect(state.Read(true, true, true, true, 7), true, "The binding still activates look with automatic entry off");
+state.Enter(8, startActive: true, toggleMode: false);
+Expect(state.Read(false, false, false, true, 9), false, "Automatic entry leaves hold mode inactive until held");
+Expect(state.Read(true, true, false, true, 10), true, "Hold mode uses the same binding");
+state.Enter(11, startActive: true, toggleMode: true);
+Expect(state.Read(false, false, true, true, 12, allowEntryActivation: false), false,
+    "A chase mouse-aim owner can suppress automatic entry without touching the binding");
+state.Reset(-1);
 Expect(state.Read(false, false, true, true, 0), false, "Starts inactive");
 Expect(state.Read(true, true, true, true, 1), true, "First press enables toggle");
 Expect(state.Read(true, true, true, true, 1), true, "Camera and physics agree on the same press");
@@ -289,7 +341,100 @@ var plus = PresetValues.For(CameraPreset.NuclearOptionPlus);
 Expect(ace.Centering && ace.Force >= 0.9f && !ace.LevelHorizon, true, "Ace Combat uses strong aircraft-relative centering");
 Expect(ace.SpeedMotion && !ace.PitchFollow && ace8.PitchFollow, true, "Ace Combat 8 adds pitch anticipation to the Ace camera");
 Expect(wt.LevelHorizon && !wt.Centering && wt.Force > 0f, true, "War Thunder has a level horizon without centering");
-var actionNames = new[] { "FreeLook", "ToggleChase", "CockpitHold", "CameraRollToggle", "CenteringToggle", "WeaponCamera" };
+var actionNames = new[] { "FreeLook", "ToggleChase", "CockpitHold", "CameraRollToggle", "CenteringToggle", "WeaponCamera", "Zoom", "HudView" };
+Near(HudViewPlacement.ForwardExtent(Vector3.forward, new Vector3(1f, -3f, 2f),
+    new Vector3(3f, 0f, -1f), Vector3.up, Vector3.forward * 2f), 5f,
+    "Nose estimate projects transformed box half-extents from the seat");
+Near(HudViewPlacement.ForwardExtent(new Vector3(0.6f, 0f, 0.8f), Vector3.forward * 5f,
+    Vector3.right, Vector3.up, Vector3.forward * 2f), 6.2f,
+    "An angled sightline projects both longitudinal and lateral bounds");
+Near(HudViewPlacement.NoseDistance(6f, 9f), 6f, "A plausible nose estimate keeps the mesh extent");
+Near(HudViewPlacement.NoseDistance(90f, 18f), 8f, "An outlier uses the bounded fallback");
+Near(HudViewPlacement.NoseDistance(float.NegativeInfinity, 0.4f), 0.5f, "Missing meshes use the minimum fallback");
+Near(HudViewPlacement.NoseDistance(float.NaN, float.NaN), 2f, "Invalid aircraft data uses a finite fallback");
+Expect(HudViewPlacement.ReturnView(HudViewReturn.Cockpit, true) == HudViewReturn.Cockpit, true, "HUD view returns to cockpit");
+Expect(HudViewPlacement.ReturnView(HudViewReturn.Chase, true) == HudViewReturn.Chase, true, "HUD view returns to chase");
+Expect(HudViewPlacement.ReturnView(HudViewReturn.Cockpit, false) == HudViewReturn.Default, true,
+    "An invalid aircraft cannot receive a remembered cockpit view");
+Expect(HudViewPlacement.ReturnView(HudViewReturn.Default, true) == HudViewReturn.Default, true,
+    "Without a saved view, use the native default");
+Expect(HudViewCycle.RouteNativeCockpitRequest(true, true, true, true, true), true,
+    "A native cockpit orbit request inserts HUD without another input or cursor check");
+Expect(HudViewCycle.RouteNativeCockpitRequest(false, true, true, true, true), false,
+    "An orbit request from the camera picker follows the old route");
+Expect(HudViewCycle.RouteNativeCockpitRequest(true, true, false, true, true), false,
+    "Non-orbit requests during cockpit update follow the old route");
+Expect(HudViewCycle.RouteNativeCockpitRequest(true, false, true, true, true), false,
+    "Reporting cockpit mode does not make a different state a real cockpit");
+Expect(HudViewCycle.RouteNativeCockpitRequest(true, true, true, false, true), false,
+    "Native cockpit orbit is preserved when HUD is excluded");
+Expect(HudViewCycle.RouteNativeCockpitRequest(true, true, true, true, false), false,
+    "Native cockpit orbit is preserved for an unavailable aircraft");
+var noseLook = new HudViewLook();
+Near(noseLook.Advance(new Vector2(30f, 15f), true, new Vector2(10f, 5f), true, 1f, 0.2f, 0.01f, 1f).x,
+    40f, "Head and manual yaw add in HUD view");
+Near(noseLook.Advance(Vector2.zero, false, Vector2.zero, true, 1f, 0.2f, 0.1f, 1f).x,
+    30f, "Neutral head preserves manual offset while the centering delay runs");
+Near(noseLook.Advance(Vector2.zero, false, new Vector2(10f, 5f), true, 1f, 0.2f, 0.1f, 1f).x,
+    10f, "The center snap leaves absolute head rotation intact");
+Near(noseLook.Advance(new Vector2(300f, 90f), true, Vector2.one, true, 0f, 0f, 0.1f, 1f).x,
+    165f, "Combined yaw stops at the cockpit side limit");
+Near(noseLook.Advance(Vector2.zero, false, Vector2.one, true, 0f, 0f, 1f, 1f).y,
+    65f, "Centering off retains clamped pitch after release");
+Near(noseLook.Advance(Vector2.zero, false, Vector2.zero, true, 0.5f, 0f, 0.1f, 1f).x,
+    CameraCentering.Decay(165f, 0.5f, 0.1f), "Partial strength eases back using shared decay");
+noseLook.Reset();
+Near(noseLook.Advance(new Vector2(40f, 90f), true, new Vector2(10f, 20f), false, 1f, 0f, 1f, 1f).sqrMagnitude,
+    0f, "Reset clears both offsets and suppressed input cannot move the camera");
+foreach (var source in new[] { HudViewTransition.Key, HudViewTransition.NativeCycle, HudViewTransition.ViewToggle })
+{
+    Expect(HudViewCycle.Transition(true, false, false, true, true, source) == HudViewCycleStep.Hud,
+        true, $"{source} uses the shared HUD entry from cockpit");
+    Expect(HudViewCycle.Transition(true, false, false, true, false, source) == HudViewCycleStep.ExistingRoute,
+        true, $"{source} cannot enter HUD when the aircraft is unavailable");
+    var exit = source == HudViewTransition.Key ? HudViewCycleStep.Remembered : HudViewCycleStep.Chase;
+    Expect(HudViewCycle.Transition(false, false, true, true, true, source) == exit,
+        true, $"{source} uses the appropriate shared HUD exit");
+}
+Expect(HudViewCycle.Transition(false, true, false, false, true, HudViewTransition.Key) == HudViewCycleStep.Hud,
+    true, "The dedicated key enters from chase even when HUD is outside the cycle");
+Expect(HudViewCycle.Transition(false, false, true, false, true, HudViewTransition.ViewToggle) == HudViewCycleStep.Cockpit,
+    true, "View Toggle can still return from dedicated HUD to cockpit with the option off");
+Expect(HudViewCycle.DedicatedPressBlockReason(true, null, false, false) == null, true,
+    "A flight binding with no modal or pointer hit is accepted without a cursor lock requirement");
+Expect(HudViewCycle.DedicatedPressBlockReason(true, "full map is open", false, false) == "full map is open",
+    true, "A modal blocks the HUD key and supplies the specific reason");
+Expect(HudViewCycle.DedicatedPressBlockReason(true, null, true, false) == "a modal closed this frame",
+    true, "A menu-closing press cannot switch HUD view");
+Expect(HudViewCycle.DedicatedPressBlockReason(true, null, false, true) == "mouse is over UI",
+    true, "Mouse press over UI cannot switch HUD view");
+Expect(HudViewCycle.FlightHudActivation(false, false, false) == true, true,
+    "Normal flight activates the stock HUD GameObject when it is off");
+Expect(HudViewCycle.FlightHudActivation(true, false, true) == false, true,
+    "The full map deactivates the stock HUD");
+Expect(HudViewCycle.FlightHudActivation(false, true, true) == false, true,
+    "An open game menu deactivates the stock HUD");
+Expect(HudViewCycle.FlightHudActivation(false, false, true) == null, true,
+    "An active stock HUD needs no native refresh");
+foreach (bool nativeSwitch in new[] { true, false })
+{
+    string action = nativeSwitch ? "Native Switch View" : "ArcadeCam View Toggle";
+    Expect(HudViewCycle.Next(true, false, true, true, nativeSwitch) == HudViewCycleStep.Hud, true,
+        $"{action} inserts HUD immediately after cockpit");
+    Expect(HudViewCycle.Next(false, true, true, true, nativeSwitch) == HudViewCycleStep.Chase, true,
+        $"{action} advances HUD to chase");
+    Expect(HudViewCycle.Next(false, false, true, true, nativeSwitch) == HudViewCycleStep.ExistingRoute, true,
+        $"{action} preserves the route after chase and in other views");
+    Expect(HudViewCycle.Next(true, false, false, true, nativeSwitch) == HudViewCycleStep.ExistingRoute, true,
+        $"{action} preserves the cockpit route with the option off");
+    Expect(HudViewCycle.Next(true, false, true, false, nativeSwitch) == HudViewCycleStep.ExistingRoute, true,
+        $"{action} skips HUD when it is unavailable");
+    Expect(HudViewCycle.Next(false, true, true, false, nativeSwitch) == HudViewCycleStep.ExistingRoute, true,
+        $"{action} cannot force chase for an invalid HUD aircraft");
+    var routeFromDedicatedHud = nativeSwitch ? HudViewCycleStep.Chase : HudViewCycleStep.ExistingRoute;
+    Expect(HudViewCycle.Next(false, true, false, true, nativeSwitch) == routeFromDedicatedHud, true,
+        $"{action} can leave HUD without adding it to the cycle");
+}
 var newIds = actionNames.Select(n => StableActionId.For("ArcadeCam::" + n)).ToArray();
 Expect(newIds.Distinct().Count() == newIds.Length, true, "ArcadeCam input actions have unique stable ids");
 Expect(newIds.Intersect(actionNames.Take(4).Select(n => StableActionId.For("ChaseCamPlus::" + n))).Any(), false, "ArcadeCam input ids do not collide with original ChaseCamPlus bindings");
@@ -378,6 +523,25 @@ Near(verticalYaw.z, -1f, "Vertical-flight look remains steerable at the pole");
 Near(FreeLookAngles.Elevation(Vector3.up, verticalYaw), 0f, "Vertical flight retains full local pitch travel");
 Vector3 rolledYaw = FreeLookAngles.YawAxis(Vector3.up, Vector3.back, Vector3.back);
 Near(rolledYaw.z, -1f, "Aircraft-relative vertical flight retains its own up reference");
+
+Vector3 headDirection = FreeLookAngles.Direction(30f, -20f, Vector3.forward, Vector3.up);
+Vector2 headOffset = FreeLookAngles.HeadOffset(headDirection, 1.5f, false);
+Near(headOffset.x, 45f, "Head yaw scales in degrees");
+Near(headOffset.y, -30f, "Looking up produces upward chase pitch");
+Vector2 invertedHead = FreeLookAngles.HeadOffset(headDirection, 1.5f, true);
+Near(invertedHead.x, headOffset.x, "Head pitch inversion leaves yaw alone");
+Near(invertedHead.y, 30f, "Head pitch inversion reverses vertical movement");
+Vector2 combinedHead = FreeLookAngles.CombineHeadLook(150f, -10f, headOffset, 0f);
+Near(combinedHead.x, -165f, "Head and manual yaw add across the rear seam");
+Near(combinedHead.y, -40f, "Head and manual pitch add");
+Near(FreeLookAngles.CombineHeadLook(150f, -10f, new Vector2(0f, -180f), 15f).y,
+    -74.5f, "Combined head and manual pitch stop before the upper pole");
+Near(FreeLookAngles.CombineHeadLook(150f, -10f, new Vector2(0f, 180f), 15f).y,
+    104.5f, "Combined head and manual pitch stop before the lower pole");
+Vector2 centeredHead = FreeLookAngles.HeadOffset(Vector3.forward, 1.5f, false);
+Vector2 restoredLook = FreeLookAngles.CombineHeadLook(150f, -10f, centeredHead, 0f);
+Near(restoredLook.x, 150f, "Centering the head returns to the same manual yaw");
+Near(restoredLook.y, -10f, "Centering the head returns to the same manual pitch");
 
 var aceDelayInput = new CenteringInputState();
 float aceDelay = PresetValues.For(CameraPreset.AceCombat).CenteringDelay;

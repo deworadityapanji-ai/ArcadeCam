@@ -12,6 +12,9 @@ public static class ArcadeCamApi
     /// <summary>True while the weapon camera is on screen.</summary>
     public static bool WeaponCameraShowing => WeaponCamera.IsDisplaying;
 
+    /// <summary>True while the nose HUD view is the active camera state for the local aircraft.</summary>
+    public static bool HudViewShowing => HudViewState.Showing(SceneSingleton<CameraStateManager>.i);
+
     /// <summary>
     /// A combat callout: title (DESTROYED, HIT or MISS), the target's name, and whether it is an
     /// alert (shown in the alert colour).
