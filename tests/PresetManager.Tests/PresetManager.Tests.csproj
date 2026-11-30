@@ -2,6 +2,7 @@
   <Import Project="../../ChaseCamPlus/GameDir.targets" />
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../TestProgram.cs" Link="TestProgram.cs" />
     <Reference Include="BepInEx"><HintPath>$(GameDir)/BepInEx/core/BepInEx.dll</HintPath></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)/NuclearOption_Data/Managed/UnityEngine.CoreModule.dll</HintPath></Reference>
     <Compile Include="../../ChaseCamPlus/Helpers/PresetManager.cs" Link="PresetManager.cs" />

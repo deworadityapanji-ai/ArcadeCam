@@ -42,7 +42,7 @@ public class CameraChaseStatePatches
         _recenterRequested = true;
     }
 
-    private static void ResetOrbit()
+    internal static void ResetOrbit()
     {
         _desiredPan = 0f;
         _desiredTilt = 0f;
@@ -72,54 +72,37 @@ public class CameraChaseStatePatches
     {
         static void Postfix(CameraStateManager cam)
         {
-            if (cam == null || cam.currentState != cam.chaseState) return;
-            ResetOrbit();
-            ChaseFreeLook.EnterChase();
-            CinematicCamera.SetEnabled(Plugin.LevelHorizonByDefault.Value);
-            CinematicCamera.Reset();
+            try
+            {
+                if (cam == null || cam.currentState != cam.chaseState) return;
+                ResetOrbit();
+                ChaseFreeLook.EnterChase();
+                CinematicCamera.SetEnabled(Plugin.LevelHorizonByDefault.Value);
+                CinematicCamera.Reset();
+            }
+            catch (Exception ex) { CameraHookGuard.Report("enter chase enhancements", ex); }
         }
     }
 
-    /// <summary>
-    /// Hiding the minimap widgets is a chase-only decision, so leaving chase has to put them back —
-    /// otherwise the cockpit inherits a missing map from a setting that was never about it.
-    ///
-    /// A finalizer rather than a postfix, because vanilla <c>LeaveState</c> can throw and a postfix
-    /// would then never run — leaving the HUD elements hidden into the next life. Its last statement
-    /// is <c>cam.followingUnit.SetDoppler(true)</c> with no null check, and the way this state is
-    /// usually left is <c>SetFollowingUnit</c> clearing that very field after the pilot dies. A
-    /// finalizer runs either way.
-    ///
-    /// The exception is swallowed only in that exact case, so anything else still surfaces. Nothing
-    /// is lost by swallowing it: every statement that matters — unparenting the pivot, restoring the
-    /// shadow distance, unsubscribing from the cockpit — has already run by then, and the one that
-    /// did not was about to talk to a unit that no longer exists.
-    /// </summary>
+    // A destroyed cockpit can interrupt the stock exit after it unparents
+    // the pivot. Always clear our overlays and let the switch finish in that case.
     [HarmonyPatch(typeof(CameraChaseState), nameof(CameraChaseState.LeaveState))]
     static class LeaveState
     {
         static Exception Finalizer(Exception __exception, CameraStateManager cam)
         {
-            ResetOrbit();
+            CameraHookGuard.Run("reset chase on exit", ResetOrbit);
 
-            if (__exception is NullReferenceException && cam != null && cam.followingUnit == null)
+            if (__exception is (NullReferenceException or MissingReferenceException) && cam != null
+                && (cam.followingUnit == null || CameraRigRecovery.MissingCockpit(cam.followingUnit)))
             {
-                if (!_reportedLeaveStateBug)
-                {
-                    _reportedLeaveStateBug = true;
-                    Plugin.Logger.LogInfo(
-                        "Suppressed a vanilla NullReferenceException in CameraChaseState.LeaveState: "
-                        + "it ends by dereferencing followingUnit, which SetFollowingUnit has already "
-                        + "cleared on the path that gets here. Reported once per session.");
-                }
-
+                CameraHookGuard.Report("leave chase after aircraft or cockpit loss", __exception);
                 return null;
             }
 
             return __exception;
         }
 
-        private static bool _reportedLeaveStateBug;
     }
 
     /// <summary>
@@ -131,46 +114,60 @@ public class CameraChaseStatePatches
     [HarmonyPatch(typeof(CameraChaseState), nameof(CameraChaseState.UpdateState))]
     static class UpdateState
     {
-        /// <summary>
-        /// Skips the vanilla body once the followed unit has gone.
-        ///
-        /// <c>UpdateState</c> guards on <c>followingRB</c> being null but not on <c>followingUnit</c>,
-        /// and the very next thing it does is call <c>CheckInput</c>, which opens with
-        /// <c>cam.followingUnit.definition</c>. After the pilot dies, <c>SetFollowingUnit</c> clears
-        /// that field while the chase state is still the live one, and the method then throws every
-        /// frame until something else moves the camera — several hundred times in a row, with the
-        /// camera never positioned in between.
-        ///
-        /// Nothing is lost by skipping: the frames this replaces were frames that threw before
-        /// reaching any of the placement code. The postfix below still runs, and guards the same
-        /// field itself.
-        /// </summary>
+        // The stock update checks the rigidbody but can still dereference a missing unit.
         static bool Prefix(CameraStateManager cam)
         {
-            WeaponCamera.BeforeCameraUpdate(cam);
-            if (WtMouseAimCompatibility.OwnsChase(cam) && _wasFreeLookActive
-                && !ChaseFreeLook.IsActive() && !WtMouseAimCompatibility.NativeFreeLookHeld)
-                ChaseViewReturn.Begin(cam);
-            ChaseTargetLook.RestoreBasePose(cam);
-            ChaseCameraGeometry.Restore(cam);
-            return cam != null && cam.followingUnit != null;
+            if (cam == null || cam.followingUnit == null || cam.currentState != cam.chaseState) return false;
+            try
+            {
+                WeaponCamera.BeforeCameraUpdate(cam);
+                if (WtMouseAimCompatibility.OwnsChase(cam) && _wasFreeLookActive
+                    && !ChaseFreeLook.IsActive() && !WtMouseAimCompatibility.NativeFreeLookHeld)
+                    ChaseViewReturn.Begin(cam);
+                ChaseTargetLook.RestoreBasePose(cam);
+                ChaseCameraGeometry.Restore(cam);
+                if (!CameraRigRecovery.HasFlightPose(cam))
+                {
+                    CameraRigRecovery.Check(cam);
+                    return cam.currentState == cam.chaseState && CameraRigRecovery.HasFlightPose(cam);
+                }
+            }
+            catch (Exception ex) { CameraHookGuard.Report("prepare chase update", ex); }
+            return true;
         }
 
         static void Postfix(CameraStateManager cam, float ___viewDistAdjust,
             Vector3 ___posVector, Vector3 ___targetVector, Quaternion ___cameraCustomRotation,
             ref Quaternion ___cameraRotationPrev)
         {
-            if (cam == null || cam.currentState != cam.chaseState)
-                return;
+            try
+            {
+                if (cam == null || cam.currentState != cam.chaseState || cam.followingUnit == null
+                    || CameraRigRecovery.IsEjecting(cam.followingUnit) || CameraRigRecovery.MissingCockpit(cam.followingUnit)
+                    || !CameraRigRecovery.HasFlightPose(cam)) return;
+                ApplyChase(cam, ___viewDistAdjust, ___posVector, ___targetVector, ___cameraCustomRotation, ref ___cameraRotationPrev);
+            }
+            catch (Exception ex)
+            {
+                CameraHookGuard.Report("apply chase enhancements", ex);
+                CameraHookGuard.Run("restore native chase pose", () =>
+                {
+                    ChaseTargetLook.RestoreBasePose(cam);
+                    ChaseCameraGeometry.Restore(cam);
+                    ResetOrbit();
+                });
+            }
+        }
 
-            if (cam.cameraPivot == null || cam.followingUnit == null)
-                return;
-
+        private static void ApplyChase(CameraStateManager cam, float ___viewDistAdjust,
+            Vector3 ___posVector, Vector3 ___targetVector, Quaternion ___cameraCustomRotation,
+            ref Quaternion ___cameraRotationPrev)
+        {
             // Frame-rate independent replacement for the game's pivot rotation smoothing.
             ChasePivotSmoothing.Apply(cam, ___targetVector, ref ___cameraRotationPrev);
 
             ChaseCameraGeometry.Capture(cam);
-            float dt = Time.unscaledDeltaTime;
+            float dt = CameraPoseMath.Safe(Time.unscaledDeltaTime);
             bool inputAllowed = ChaseInput.IsAllowed(cam);
             bool wtMouseAim = WtMouseAimCompatibility.OwnsChase(cam);
             bool active = ChaseFreeLook.IsActive() || (wtMouseAim && WtMouseAimCompatibility.NativeFreeLookHeld);
@@ -190,6 +187,8 @@ public class CameraChaseStatePatches
                 Vector2 step = WtMouseAimCompatibility.FreeLookStep();
                 panInput = step.x; tiltInput = step.y;
             }
+            panInput = CameraPoseMath.Safe(panInput);
+            tiltInput = CameraPoseMath.Safe(tiltInput);
             float deadzone = usingStick ? Plugin.CenteringDeadzone.Value : 0.0001f;
             if (Mathf.Abs(panInput) < deadzone) panInput = 0f;
             if (Mathf.Abs(tiltInput) < deadzone) tiltInput = 0f;
@@ -290,7 +289,7 @@ public class CameraChaseStatePatches
             }
             if (inputAllowed) _wasFreeLookActive = active;
 
-            float t = Mathf.Min(5f * dt / Mathf.Max(PlayerSettings.viewSmoothing, 0.01f), 1f);
+            float t = Mathf.Min(5f * dt / Mathf.Max(CameraPoseMath.Safe(PlayerSettings.viewSmoothing, 0.01f), 0.01f), 1f);
             _pan = FreeLookAngles.Step(_pan, _desiredPan, t);
             _desiredTilt = FreeLookAngles.ClampTilt(_desiredTilt, baseElevation);
             _tilt = FreeLookAngles.StepTilt(_tilt, _desiredTilt, t, baseElevation);
@@ -303,7 +302,7 @@ public class CameraChaseStatePatches
                 // angles only ever act on mouse and stick input.
                 Vector2 head = inputAllowed ? ChaseHeadTracking.Read(cam) : Vector2.zero;
                 _headLook = new Vector2(FreeLookAngles.Step(_headLook.x, head.x, t),
-                    Mathf.Lerp(_headLook.y, head.y, t));
+                    Mathf.Lerp(CameraPoseMath.Safe(_headLook.y), head.y, t));
                 if (head == Vector2.zero && _headLook.sqrMagnitude < 0.0001f)
                     _headLook = Vector2.zero;
             }
@@ -322,9 +321,13 @@ public class CameraChaseStatePatches
                 Quaternion basis = Quaternion.LookRotation(cam.transform.forward, orbitUp);
                 Quaternion orbit = Quaternion.AngleAxis(orbitLook.x, orbitUp)
                                    * Quaternion.AngleAxis(orbitLook.y, basis * Vector3.right);
-                cam.transform.position = pivot + orbit * offset;
-                cam.transform.rotation = orbit * basis;
-                KeepOutOfTerrain(cam, pivot);
+                Vector3 position = pivot + orbit * offset;
+                Quaternion rotation = orbit * basis;
+                if (CameraPoseMath.Finite(position) && CameraPoseMath.ValidRotation(rotation))
+                {
+                    cam.transform.SetPositionAndRotation(position, rotation);
+                    KeepOutOfTerrain(cam, pivot);
+                }
             }
 
             // Remember manual directions before target tracking/centering overlays.

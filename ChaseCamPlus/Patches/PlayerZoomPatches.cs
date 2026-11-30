@@ -10,11 +10,19 @@ namespace ArcadeCam.Patches;
 internal static class PlayerZoomLateUpdate
 {
     private static CameraStateManager _pendingCamera;
+    private static bool _zoomScope;
 
     [HarmonyPriority(Priority.First)]
     static void Prefix(CameraStateManager __instance)
     {
-        if (PlayerZoom.BeginCameraUpdate(__instance)) _pendingCamera = __instance;
+        try
+        {
+            if (!Plugin.IsActive || __instance != SceneSingleton<CameraStateManager>.i) return;
+            _pendingCamera = __instance;
+            _zoomScope = PlayerZoom.BeginCameraUpdate(__instance);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("begin camera FOV update", ex); }
+        CameraRigRecovery.Check(__instance);
     }
 
     [HarmonyPriority(Priority.First)]
@@ -24,15 +32,29 @@ internal static class PlayerZoomLateUpdate
     {
         if (_pendingCamera == null || _pendingCamera != cam) return;
         _pendingCamera = null;
+        bool zoomScope = _zoomScope;
+        _zoomScope = false;
         try
         {
+            CameraRigRecovery.Check(cam, afterUpdate: true);
             if (advanceZoom)
             {
-                KillCam.Tick(cam);
-                PlayerZoom.Tick(cam);
+                try { KillCam.Tick(cam); }
+                catch (Exception ex) { CameraHookGuard.Report("update kill camera", ex); }
+                try { PlayerZoom.Tick(cam); }
+                catch (Exception ex) { CameraHookGuard.Report("update player zoom", ex); }
             }
         }
-        finally { PlayerZoom.EndCameraUpdate(cam); }
+        finally
+        {
+            if (zoomScope) CloseScope(cam);
+        }
+    }
+
+    internal static void CloseScope(CameraStateManager cam)
+    {
+        try { PlayerZoom.EndCameraUpdate(cam); }
+        catch (Exception ex) { CameraHookGuard.Report("restore zoom after camera update", ex); }
     }
 
     // Reapply the saved zoom if the native update throws before the postfix.
@@ -67,13 +89,17 @@ internal static class PlayerZoomCameraChanges
     }
 
     [HarmonyPriority(Priority.First)]
-    static void Prefix(CameraStateManager __instance, out bool __state) =>
-        __state = PlayerZoom.BeginCameraUpdate(__instance);
+    static void Prefix(CameraStateManager __instance, out bool __state)
+    {
+        __state = false;
+        try { __state = PlayerZoom.BeginCameraUpdate(__instance); }
+        catch (Exception ex) { CameraHookGuard.Report("begin camera switch FOV update", ex); }
+    }
 
     [HarmonyPriority(Priority.First)]
     static Exception Finalizer(CameraStateManager __instance, bool __state, Exception __exception)
     {
-        if (__state) PlayerZoom.EndCameraUpdate(__instance);
+        if (__state) PlayerZoomLateUpdate.CloseScope(__instance);
         return __exception;
     }
 }

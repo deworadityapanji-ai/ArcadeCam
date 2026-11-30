@@ -10,38 +10,51 @@ internal static class FreeLookAngles
     // Yaw wraps at the rear seam; pitch must never wrap through a pole.
     internal static float Wrap(float degrees)
     {
+        if (!CameraPoseMath.Finite(degrees)) return 0f;
         float angle = (degrees + 180f) % 360f;
         if (angle < 0f) angle += 360f;
         return angle - 180f;
     }
 
     internal static float Step(float current, float desired, float blend) =>
-        Wrap(current + Wrap(desired - current) * Math.Max(0f, Math.Min(1f, blend)));
+        Wrap(CameraPoseMath.Safe(current) + Wrap(CameraPoseMath.Safe(desired) - CameraPoseMath.Safe(current))
+            * Math.Max(0f, Math.Min(1f, CameraPoseMath.Safe(blend))));
 
     internal static float Elevation(Vector3 forward, Vector3 up) =>
-        (float)(Math.Asin(Math.Max(-1f, Math.Min(1f, Vector3.Dot(forward.normalized, up.normalized)))) * 180.0 / Math.PI);
+        CameraPoseMath.Finite(forward) && CameraPoseMath.Finite(up)
+            ? (float)(Math.Asin(Math.Max(-1f, Math.Min(1f, Vector3.Dot(forward.normalized, up.normalized)))) * 180.0 / Math.PI)
+            : 0f;
 
-    internal static float ClampTilt(float tilt, float baseElevation) =>
-        Math.Max(baseElevation - PoleLimit, Math.Min(baseElevation + PoleLimit, tilt));
+    internal static float ClampTilt(float tilt, float baseElevation)
+    {
+        baseElevation = CameraPoseMath.Safe(baseElevation);
+        return Math.Max(baseElevation - PoleLimit, Math.Min(baseElevation + PoleLimit, CameraPoseMath.Safe(tilt)));
+    }
 
     internal static float StepTilt(float current, float desired, float blend, float baseElevation) =>
-        ClampTilt(current + (ClampTilt(desired, baseElevation) - current) * Math.Max(0f, Math.Min(1f, blend)), baseElevation);
+        ClampTilt(CameraPoseMath.Safe(current) + (ClampTilt(desired, baseElevation) - CameraPoseMath.Safe(current))
+            * Math.Max(0f, Math.Min(1f, CameraPoseMath.Safe(blend))), baseElevation);
 
     // The tracker supplies a forward direction. Using it discards head roll.
     internal static Vector2 HeadOffset(Vector3 forward, float scale, bool invertPitch, bool wrapYaw = true)
     {
+        if (!CameraPoseMath.Finite(forward) || !CameraPoseMath.Finite(scale)) return Vector2.zero;
         float yaw = (float)(Math.Atan2(forward.x, forward.z) * 180.0 / Math.PI);
         float pitch = -Elevation(forward, Vector3.up);
-        return new Vector2(wrapYaw ? Wrap(yaw * scale) : yaw * scale, pitch * scale * (invertPitch ? -1f : 1f));
+        return CameraPoseMath.Safe(new Vector2(wrapYaw ? Wrap(yaw * scale) : yaw * scale,
+            pitch * scale * (invertPitch ? -1f : 1f)));
     }
 
     internal static Vector2 CombineHeadLook(float pan, float tilt, Vector2 head, float baseElevation) =>
-        new Vector2(Wrap(pan + head.x), ClampTilt(tilt + head.y, baseElevation));
+        new Vector2(Wrap(CameraPoseMath.Safe(pan) + CameraPoseMath.Safe(head.x)),
+            ClampTilt(CameraPoseMath.Safe(tilt) + CameraPoseMath.Safe(head.y), baseElevation));
 
     // Express a world viewing direction in a new orbit frame. Reusing the old
     // angle numbers after a horizon switch points somewhere else when banked.
     internal static Vector2 Rebase(Vector3 direction, Vector3 baseForward, Vector3 up)
     {
+        if (!CameraPoseMath.Finite(direction) || !CameraPoseMath.Finite(baseForward) || !CameraPoseMath.Finite(up))
+            return Vector2.zero;
         Frame(baseForward, up, out Vector3 right, out Vector3 heading);
         direction.Normalize();
         float pan = (float)(Math.Atan2(Vector3.Dot(direction, right), Vector3.Dot(direction, heading)) * 180.0 / Math.PI);
@@ -51,10 +64,11 @@ internal static class FreeLookAngles
 
     internal static Vector3 Direction(float pan, float tilt, Vector3 baseForward, Vector3 up)
     {
+        if (!CameraPoseMath.Finite(baseForward) || !CameraPoseMath.Finite(up)) return Vector3.forward;
         up.Normalize();
         Frame(baseForward, up, out Vector3 right, out Vector3 heading);
-        double yaw = pan * Math.PI / 180.0;
-        double elevation = (Elevation(baseForward, up) - tilt) * Math.PI / 180.0;
+        double yaw = CameraPoseMath.Safe(pan) * Math.PI / 180.0;
+        double elevation = (Elevation(baseForward, up) - CameraPoseMath.Safe(tilt)) * Math.PI / 180.0;
         Vector3 horizontal = heading * (float)Math.Cos(yaw) + right * (float)Math.Sin(yaw);
         return (horizontal * (float)Math.Cos(elevation) + up * (float)Math.Sin(elevation)).normalized;
     }

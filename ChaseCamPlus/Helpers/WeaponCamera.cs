@@ -292,6 +292,16 @@ internal static class WeaponCamera
 
     private static void BeginRender(ScriptableRenderContext context, Camera camera)
     {
+        try { ApplyRenderPose(camera); }
+        catch (Exception ex)
+        {
+            CameraHookGuard.Report("begin weapon camera render", ex);
+            CameraHookGuard.Run("restore interrupted weapon camera render", Cancel);
+        }
+    }
+
+    private static void ApplyRenderPose(Camera camera)
+    {
         if (!_prepared || !State.Displaying || _camera == null || camera != _camera.mainCamera || !ValidContext(_camera)) return;
         // A nested render must not replace the original aircraft snapshot with
         // the temporary weapon pose. Only the matching outer end restores it.
@@ -302,7 +312,8 @@ internal static class WeaponCamera
         _baseLocalRotation = _camera.transform.localRotation;
         _basePosition = _camera.transform.GlobalPosition(); _baseRotation = _camera.transform.rotation;
         _baseFov = camera.fieldOfView; _baseNearClip = camera.nearClipPlane; _hasOverride = true;
-        Vector3 delta = _position.ToLocalPosition() - _camera.transform.position;
+        Vector3 renderPosition = _position.ToLocalPosition();
+        Vector3 delta = renderPosition - _camera.transform.position;
         for (int i = 0; i < SkyAnchors.Length; i++)
         {
             SkyAnchors[i].Node = (SkyFields[i]?.GetValue(_camera) as Renderer)?.transform;
@@ -312,25 +323,24 @@ internal static class WeaponCamera
         }
         Vector3 shake = State.Phase == WeaponViewPhase.Impact
             ? WeaponImpactMotion.Shake(State.PhaseTime, Plugin.WeaponCameraImpactShake.Value) : Vector3.zero;
-        _camera.transform.SetPositionAndRotation(_position.ToLocalPosition(), _rotation * Quaternion.Euler(shake));
+        if (!CameraPoseMath.Finite(delta) || !CameraPoseMath.Finite(shake) || !CameraPoseMath.ValidRotation(_rotation))
+        {
+            Cancel();
+            return;
+        }
+        _camera.transform.SetPositionAndRotation(renderPosition, _rotation * Quaternion.Euler(shake));
         for (int i = 0; i < SkyAnchors.Length; i++)
         {
             if (SkyAnchors[i].Node == null) continue;
             SkyAnchors[i].Node.SetPositionAndRotation(SkyAnchors[i].Position.ToLocalPosition() + delta, SkyAnchors[i].Rotation);
         }
         // Carry only the fading remainder of player zoom across the cut.
-        camera.fieldOfView = _fov / PlayerZoom.Amount;
+        camera.fieldOfView = CameraPoseMath.ScaleLook(CameraPoseMath.Safe(_fov, _baseFov), PlayerZoom.Amount);
         camera.nearClipPlane = Mathf.Min(_baseNearClip, 0.1f);
         try
         {
             _rendering = true;
             _camera.CheckOriginShift();
-        }
-        catch (Exception error)
-        {
-            Cancel();
-            Plugin.Logger.LogError("Weapon camera render was cancelled: " + error.Message);
-            return;
         }
         finally { _rendering = false; }
         if (Plugin.WeaponCameraHideHud.Value) WeaponCameraHud.Reapply();
@@ -339,7 +349,7 @@ internal static class WeaponCamera
     private static void EndRender(ScriptableRenderContext context, Camera camera)
     {
         if (_hasOverride && _camera != null && camera == _camera.mainCamera && --_renderDepth <= 0)
-            RestoreVisual();
+            CameraHookGuard.Run("end weapon camera render", RestoreVisual);
     }
 
     private static void EndFrame(ScriptableRenderContext context, Camera[] cameras)
@@ -348,7 +358,7 @@ internal static class WeaponCamera
         // Interrupted callbacks are also recovered before the next camera update.
         // Overlay HUD drawing may still be pending. Its visibility belongs to
         // the weapon session, not this camera/context's rendering lifetime.
-        if (_renderDepth == 0) RestoreVisual();
+        if (_renderDepth == 0) CameraHookGuard.Run("end weapon camera frame", RestoreVisual);
     }
 
     private static void RestoreVisual()

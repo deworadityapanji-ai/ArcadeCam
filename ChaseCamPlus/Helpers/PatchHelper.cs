@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace ArcadeCam.Helpers;
@@ -14,6 +15,16 @@ public static class PatchHelper
     public static CameraMode EffectiveCameraMode()
     {
         CameraMode actual = CameraStateManager.cameraMode;
+        try { return RouteVirtualJoystick(actual); }
+        catch (Exception ex)
+        {
+            CameraHookGuard.Report("route virtual joystick camera mode", ex);
+            return actual;
+        }
+    }
+
+    private static CameraMode RouteVirtualJoystick(CameraMode actual)
+    {
         if (actual == CameraMode.cockpit && HudViewState.IsManualLookActive(SceneSingleton<CameraStateManager>.i))
             return CameraMode.chase;
         // WT captures raw mouse for aiming; never also accumulate those deltas

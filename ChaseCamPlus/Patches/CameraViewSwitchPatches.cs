@@ -1,3 +1,4 @@
+using System;
 using ArcadeCam.Helpers;
 using HarmonyLib;
 
@@ -9,10 +10,22 @@ internal static class CameraViewSwitchPatches
     [HarmonyPrefix]
     static bool Prefix(CameraStateManager __instance, ref CameraBaseState state)
     {
-        if (__instance == null)
+        var requested = state;
+        try { return Route(__instance, ref state); }
+        catch (Exception ex)
+        {
+            state = requested;
+            CameraHookGuard.Report("route camera switch", ex);
+            return true;
+        }
+    }
+
+    private static bool Route(CameraStateManager __instance, ref CameraBaseState state)
+    {
+        if (__instance == null || CameraRigRecovery.IsRecovering)
             return true;
 
-        if (HudViewCockpitCycle.DeferOrbitRequest(__instance, state))
+        if (HudViewNativeCycle.DeferRequest(__instance, state))
             return false;
 
         if (state != __instance.orbitState)
@@ -30,6 +43,8 @@ internal static class CameraViewSwitchPatches
 
         CameraControlUI picker = SceneSingleton<CameraControlUI>.i;
         bool localAircraft = __instance.followingUnit is Aircraft aircraft
+                             && aircraft != null && aircraft.cockpit != null
+                             && !aircraft.disabled
                              && !aircraft.HasEjected()
                              && aircraft.pilots != null && aircraft.pilots.Length > 0
                              && aircraft.pilots[0] != null && !aircraft.pilots[0].dead

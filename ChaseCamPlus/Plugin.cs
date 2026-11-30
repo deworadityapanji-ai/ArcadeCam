@@ -44,6 +44,7 @@ public class Plugin : BaseUnityPlugin
     internal static int HudViewActionId = -1;
     internal static ConfigEntry<bool> EnableHudView;
     internal static ConfigEntry<bool> HudViewInViewCycle;
+    internal static ConfigEntry<HudViewCyclePosition> HudViewPositionInCycle;
     internal static ConfigEntry<bool> HudViewFreeLook, HudViewHeadTracking, HudViewCentering;
     internal static ConfigEntry<bool> HudViewFreeLookOnEntry;
     internal static ConfigEntry<bool> HudViewShowAircraft;
@@ -319,7 +320,9 @@ public class Plugin : BaseUnityPlugin
             "Keep the aircraft visible in HUD view.");
         HudViewHeadTracking = Config.Bind("HUD View", "HudViewHeadTracking", true,
             "Turn the HUD-view camera with the game's enabled head tracker. Uses the chase tracker scale and pitch inversion.");
-        HudViewCentering = Config.Bind("HUD View", "HudViewCentering", true,
+        HudViewPositionInCycle = Config.Bind("HUD View", "HUD view position in cycle", HudViewCyclePosition.AfterCockpit,
+            "Where HUD view appears when the view cycle includes it: after cockpit or after chase.");
+        HudViewCentering = Config.Bind("HUD View", "HudViewCentering", false,
             "Return manual look to center when look input stops. Uses the chase centering delay and strength.");
         HudViewForwardOffset = Config.Bind("HUD View", "HUD View Forward Offset", 0.25f,
             new ConfigDescription("Distance in meters forward of the estimated nose.",
@@ -389,12 +392,12 @@ public class Plugin : BaseUnityPlugin
     private void Update()
     {
         if (!IsActive) return;
-        WeaponCamera.Poll();
-        CenteringToggle.Poll();
-        ChaseFreeLook.Poll();
-        CameraToggle.Poll();
-        CinematicCamera.Poll();
-        CockpitHold.Poll();
+        CameraHookGuard.Run("weapon camera input", WeaponCamera.Poll);
+        CameraHookGuard.Run("centering input", CenteringToggle.Poll);
+        CameraHookGuard.Run("chase free look input", ChaseFreeLook.Poll);
+        CameraHookGuard.Run("view toggle input", CameraToggle.Poll);
+        CameraHookGuard.Run("cinematic camera input", CinematicCamera.Poll);
+        CameraHookGuard.Run("cockpit hold input", CockpitHold.Poll);
         HudViewState.Poll();
         HierarchyDump.Poll();
     }

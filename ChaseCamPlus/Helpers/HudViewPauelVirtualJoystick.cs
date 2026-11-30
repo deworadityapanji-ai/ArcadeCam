@@ -40,10 +40,15 @@ internal static class HudViewPauelVirtualJoystick
 
     private static void Prefix(Pilot pilot, out bool __state)
     {
-        var cam = SceneSingleton<CameraStateManager>.i;
-        __state = PlayerSettings.virtualJoystickEnabled && CameraStateManager.cameraMode == CameraMode.cockpit
-            && pilot != null && cam != null && cam.followingUnit == pilot.aircraft
-            && HudViewState.IsManualLookActive(cam);
+        __state = false;
+        try
+        {
+            var cam = SceneSingleton<CameraStateManager>.i;
+            __state = PlayerSettings.virtualJoystickEnabled && CameraStateManager.cameraMode == CameraMode.cockpit
+                && pilot != null && cam != null && cam.followingUnit == pilot.aircraft
+                && HudViewState.IsManualLookActive(cam);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("coordinate HUD view with Pauel's virtual joystick", ex); }
         if (__state)
         {
             // Pauel reads the global mode directly. In chase its callback still
@@ -54,7 +59,8 @@ internal static class HudViewPauelVirtualJoystick
 
     private static Exception Finalizer(bool __state, Exception __exception)
     {
-        if (__state && CameraStateManager.cameraMode == CameraMode.chase)
+        if (__state && CameraStateManager.cameraMode == CameraMode.chase
+            && HudViewState.IsCurrent(SceneSingleton<CameraStateManager>.i))
             CameraStateManager.cameraMode = CameraMode.cockpit;
         return __exception;
     }

@@ -11,8 +11,10 @@ internal sealed class ChaseHudUpdater : MonoBehaviour
     {
         if (!Plugin.IsActive) return;
         CameraStateManager cam = SceneSingleton<CameraStateManager>.i;
-        WeaponCamera.Prepare(cam);
-        WeaponCameraAudio.Tick(cam);
+        try { WeaponCamera.Prepare(cam); }
+        catch (System.Exception ex) { CameraHookGuard.Report("prepare weapon camera", ex); }
+        try { WeaponCameraAudio.Tick(cam); }
+        catch (System.Exception ex) { CameraHookGuard.Report("update weapon camera audio", ex); }
     }
 
     private void OnDestroy() => KillCam.Dispose();

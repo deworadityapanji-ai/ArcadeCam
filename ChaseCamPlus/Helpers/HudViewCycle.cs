@@ -4,25 +4,19 @@ namespace ArcadeCam.Helpers;
 
 internal enum HudViewCycleStep { ExistingRoute, Hud, Chase, Cockpit, Remembered }
 internal enum HudViewTransition { Key, NativeCycle, ViewToggle, Lifecycle }
+public enum HudViewCyclePosition { AfterCockpit, AfterChase }
 
 internal static class HudViewCycle
 {
-    internal static bool RouteNativeCockpitRequest(bool insideCockpitUpdate, bool inCockpit,
-        bool requestedOrbit, bool includeHud, bool available) =>
-        insideCockpitUpdate && inCockpit && requestedOrbit && includeHud && available;
+    internal static bool RouteNativeRequest(bool insideStateUpdate, bool sameState,
+        bool requestedNextState, HudViewCycleStep step) =>
+        insideStateUpdate && sameState && requestedNextState && step != HudViewCycleStep.ExistingRoute;
 
-    internal static HudViewCycleStep Next(bool inCockpit, bool inHud, bool includeHud,
-        bool available, bool nativeSwitch)
-    {
-        if (!available) return HudViewCycleStep.ExistingRoute;
-        if (inCockpit && includeHud) return HudViewCycleStep.Hud;
-        // Native short presses can leave HUD view even if it was entered by its own binding.
-        if (inHud && (includeHud || nativeSwitch)) return HudViewCycleStep.Chase;
-        return HudViewCycleStep.ExistingRoute;
-    }
+    internal static bool NativeOwnsSharedPress(bool flightView, bool includeHud, bool available, bool nativeDown) =>
+        flightView && includeHud && available && nativeDown;
 
     internal static HudViewCycleStep Transition(bool inCockpit, bool inChase, bool inHud,
-        bool includeHud, bool available, HudViewTransition source)
+        bool includeHud, bool available, HudViewTransition source, HudViewCyclePosition position)
     {
         if (source == HudViewTransition.Key || source == HudViewTransition.Lifecycle)
         {
@@ -30,9 +24,16 @@ internal static class HudViewCycle
             return source == HudViewTransition.Key && available && (inCockpit || inChase)
                 ? HudViewCycleStep.Hud : HudViewCycleStep.ExistingRoute;
         }
-        if (inHud && source == HudViewTransition.ViewToggle && !includeHud && available)
-            return HudViewCycleStep.Cockpit;
-        return Next(inCockpit, inHud, includeHud, available, source == HudViewTransition.NativeCycle);
+        if (inHud && !available) return HudViewCycleStep.Remembered;
+        if (!available) return HudViewCycleStep.ExistingRoute;
+
+        bool afterChase = position == HudViewCyclePosition.AfterChase;
+        if (inHud)
+            return (includeHud ? afterChase : source == HudViewTransition.ViewToggle)
+                ? HudViewCycleStep.Cockpit : HudViewCycleStep.Chase;
+        if (!includeHud) return HudViewCycleStep.ExistingRoute;
+        if (inCockpit) return afterChase ? HudViewCycleStep.Chase : HudViewCycleStep.Hud;
+        return inChase && afterChase ? HudViewCycleStep.Hud : HudViewCycleStep.ExistingRoute;
     }
 
     internal static string? DedicatedPressBlockReason(bool flightControls, string? modalReason, bool modalWasOpen,

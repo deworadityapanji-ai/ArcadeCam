@@ -7,5 +7,5 @@ namespace ArcadeCam.Helpers;
 [DefaultExecutionOrder(10002)]
 internal sealed class HudViewLateUpdater : MonoBehaviour
 {
-    private void LateUpdate() => HudViewState.ReconcileAfterUi();
+    private void LateUpdate() => CameraHookGuard.Run("reconcile HUD view after UI", HudViewState.ReconcileAfterUi);
 }

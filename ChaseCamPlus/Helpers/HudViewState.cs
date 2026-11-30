@@ -1,3 +1,4 @@
+using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
@@ -21,6 +22,7 @@ internal sealed class HudViewState : CameraBaseState
     private static bool _uiWasOpen;
     private CameraStateManager _manager;
     private Aircraft _aircraft;
+    private Transform _pivotParent;
     private NoseAnchor _anchor;
     private HudViewReturn _previous;
     private HudViewTransition _exitSource;
@@ -29,9 +31,15 @@ internal sealed class HudViewState : CameraBaseState
     private readonly HudViewLook _look = new();
 
     internal static bool IsCurrent(CameraStateManager cam) => cam != null && cam.currentState == View;
-    internal static bool Showing(CameraStateManager cam) => Plugin.IsActive && IsCurrent(cam)
+    internal static bool Showing(CameraStateManager cam) => IsCurrent(cam) && OwnsAircraft(cam);
+
+    internal static bool OwnsAircraft(CameraStateManager cam) => Plugin.IsActive
         && Plugin.EnableHudView.Value && View._manager == cam && View._aircraft != null
+        && View._anchor != null && View._pivotParent != null
         && View._aircraft == LivingAircraft(cam);
+
+    internal static bool HasOwnedRig(CameraStateManager cam) =>
+        cam.cameraPivot != null && cam.transform.parent == cam.cameraPivot && cam.cameraPivot.parent == View._pivotParent;
 
     internal static bool Available(CameraStateManager cam) => cam != null && Plugin.EnableHudView.Value
         && cam.mainCamera != null && cam.cameraPivot != null && LivingAircraft(cam) != null;
@@ -54,7 +62,9 @@ internal sealed class HudViewState : CameraBaseState
             ? aircraft : null;
     }
 
-    internal static void Poll()
+    internal static void Poll() => CameraHookGuard.Run("HUD view input", PollInput);
+
+    private static void PollInput()
     {
         HudViewVisibility.RestoreInterruptedRender();
         CameraStateManager cam = SceneSingleton<CameraStateManager>.i;
@@ -95,11 +105,14 @@ internal sealed class HudViewState : CameraBaseState
             && TryTransition(cam, HudViewTransition.NativeCycle);
     }
 
+    internal static HudViewCycleStep CycleStep(CameraStateManager cam, HudViewTransition source) =>
+        HudViewCycle.Transition(cam.currentState == cam.cockpitState, cam.currentState == cam.chaseState,
+            IsCurrent(cam), Plugin.HudViewInViewCycle.Value, Available(cam), source, Plugin.HudViewPositionInCycle.Value);
+
     internal static bool TryTransition(CameraStateManager cam, HudViewTransition source)
     {
         var previousState = cam.currentState;
-        var next = HudViewCycle.Transition(previousState == cam.cockpitState, previousState == cam.chaseState,
-            IsCurrent(cam), Plugin.HudViewInViewCycle.Value, Available(cam), source);
+        var next = CycleStep(cam, source);
         if (next == HudViewCycleStep.ExistingRoute) return false;
         if (next == HudViewCycleStep.Hud)
         {
@@ -153,6 +166,16 @@ internal sealed class HudViewState : CameraBaseState
 
     public override void EnterState(CameraStateManager cam)
     {
+        try { EnterHudView(cam); }
+        catch (Exception ex)
+        {
+            CameraHookGuard.Report("enter HUD view", ex);
+            if (IsCurrent(cam)) CameraRigRecovery.NoteUpdateFault(cam, "HUD view failed to enter");
+        }
+    }
+
+    private void EnterHudView(CameraStateManager cam)
+    {
         _manager = cam;
         _aircraft = LivingAircraft(cam);
         if (_aircraft == null)
@@ -166,7 +189,8 @@ internal sealed class HudViewState : CameraBaseState
         // Native pilot input and blackout presentation read the mode enum. The
         // real cockpit state stays inactive, so it never enables its own model.
         CameraStateManager.cameraMode = CameraMode.cockpit;
-        cam.cameraPivot.SetParent(_aircraft.transform, false);
+        _pivotParent = _aircraft.transform;
+        cam.cameraPivot.SetParent(_pivotParent, false);
         cam.transform.SetParent(cam.cameraPivot, false);
         cam.transform.localPosition = Vector3.zero;
         cam.transform.localRotation = Quaternion.identity;
@@ -175,7 +199,8 @@ internal sealed class HudViewState : CameraBaseState
         HudViewPauelVirtualJoystick.Initialize();
         _look.Reset();
         SetPose(cam);
-        cam.SetDesiredFoV(PlayerSettings.defaultFoV, PlayerSettings.defaultFoV);
+        float fov = CameraPoseMath.Safe(PlayerSettings.defaultFoV, 60f);
+        cam.SetDesiredFoV(fov, fov);
         _aircraft.onEject += AircraftEjected;
         _aircraft.onDisableUnit += AircraftDisabled;
         FlightHud hud = SceneSingleton<FlightHud>.i;
@@ -184,6 +209,16 @@ internal sealed class HudViewState : CameraBaseState
     }
 
     public override void UpdateState(CameraStateManager cam)
+    {
+        try { UpdateHudView(cam); }
+        catch (Exception ex)
+        {
+            CameraHookGuard.Report("update HUD view", ex);
+            if (IsCurrent(cam)) CameraRigRecovery.NoteUpdateFault(cam, "HUD view update failed");
+        }
+    }
+
+    private void UpdateHudView(CameraStateManager cam)
     {
         if (!Showing(cam))
         {
@@ -200,44 +235,82 @@ internal sealed class HudViewState : CameraBaseState
 
     public override void FixedUpdateState(CameraStateManager cam)
     {
-        if (_aircraft != null && _aircraft.rb != null)
-            cam.cameraVelocity = _aircraft.rb.GetPointVelocity(cam.transform.position) * Time.timeScale;
+        try
+        {
+            if (_aircraft == null || _aircraft.rb == null) return;
+            Vector3 velocity = _aircraft.rb.GetPointVelocity(cam.transform.position) * Time.timeScale;
+            cam.cameraVelocity = CameraPoseMath.Finite(velocity) ? velocity : Vector3.zero;
+        }
+        catch (Exception ex) { CameraHookGuard.Report("HUD view fixed update", ex); }
     }
 
     public override void LeaveState(CameraStateManager cam)
     {
-        HudViewVisibility.RestoreInterruptedRender();
+        CameraHookGuard.Run("restore HUD view render", HudViewVisibility.RestoreInterruptedRender);
         if (ReferenceEquals(_manager, null)) return;
 
-        LogPendingEntry(cam);
-        Plugin.Logger.LogInfo($"HUD view exit ({PathName(_exitSource)}) from HUD view, previous flight view {_previous}: {CanvasStatus(cam)}");
-        if (!ReferenceEquals(_aircraft, null))
-        {
-            _aircraft.onEject -= AircraftEjected;
-            _aircraft.onDisableUnit -= AircraftDisabled;
-        }
+        CameraHookGuard.Run("log pending HUD view entry", () => LogPendingEntry(cam));
+        Aircraft aircraft = _aircraft;
+        Transform pivotParent = _pivotParent;
+        HudViewReturn previous = _previous;
         _manager = null;
         _aircraft = null;
+        _pivotParent = null;
         _anchor = null;
         _previous = HudViewReturn.Default;
+        if (!ReferenceEquals(aircraft, null))
+        {
+            aircraft.onEject -= AircraftEjected;
+            aircraft.onDisableUnit -= AircraftDisabled;
+        }
+
+        CameraHookGuard.Run("log HUD view exit", () =>
+            Plugin.Logger.LogInfo($"HUD view exit ({PathName(_exitSource)}) from HUD view, previous flight view {previous}: {CanvasStatus(cam)}"));
+        _pendingEntryLog = null;
         _freeLook.Reset(Time.frameCount);
         _look.Reset();
         if (cam == null) return;
-        cam.transform.localRotation = Quaternion.identity;
-        if (cam.cameraPivot != null) cam.cameraPivot.SetParent(null);
-        if (cam.mainCamera != null)
-            cam.SetDesiredFoV(PlayerSettings.defaultExternalFoV, PlayerSettings.defaultExternalFoV);
-        SetHudVisible(false);
+
+        // Drop both links before the airframe can be destroyed. Leave another
+        // state's parent alone if the game already moved the rig.
+        if (CameraStateManager.cameraMode == CameraMode.cockpit) CameraStateManager.cameraMode = CameraMode.free;
+        CameraHookGuard.Run("detach HUD view rig", () =>
+        {
+            if (cam.cameraPivot == null) return;
+            if (cam.transform.parent == cam.cameraPivot) cam.transform.SetParent(null, true);
+            if (cam.cameraPivot.parent == pivotParent) cam.cameraPivot.SetParent(null, true);
+        });
+        CameraHookGuard.Run("restore HUD view FOV", () =>
+        {
+            if (cam.mainCamera == null) return;
+            float fov = CameraPoseMath.Safe(PlayerSettings.defaultExternalFoV, 60f);
+            cam.SetDesiredFoV(fov, fov);
+        });
+        CameraHookGuard.Run("restore flight HUD visibility", () => SetHudVisible(false));
     }
 
-    private static void AircraftEjected() => HudViewVisibility.RestoreInterruptedRender();
+    private static void AircraftEjected() => CameraHookGuard.Run("leave HUD view on ejection", ExitLostAircraft);
 
-    private static void AircraftDisabled(Unit unit) => HudViewVisibility.RestoreInterruptedRender();
+    private static void AircraftDisabled(Unit unit) =>
+        CameraHookGuard.Run("leave HUD view on unit disable", ExitLostAircraft);
+
+    private static void ExitLostAircraft()
+    {
+        var cam = View._manager;
+        if (!IsCurrent(cam)) return;
+        // OnDestroy can notify before setting disabled. Don't return to a
+        // cockpit or chase state on the airframe that is being removed.
+        View._exitSource = HudViewTransition.Lifecycle;
+        cam.SwitchState(cam.freeState);
+    }
 
     private void SetPose(CameraStateManager cam)
     {
-        cam.cameraPivot.localPosition = _anchor.Position
-            + _anchor.Rotation * Vector3.forward * Plugin.HudViewForwardOffset.Value;
+        float offset = Mathf.Clamp(CameraPoseMath.Safe(Plugin.HudViewForwardOffset.Value, 0.25f), 0f, 5f);
+        Vector3 position = _anchor.Position + _anchor.Rotation * Vector3.forward * offset;
+        if (!CameraPoseMath.Finite(position) || !CameraPoseMath.ValidRotation(_anchor.Rotation))
+            throw new InvalidOperationException("HUD view nose pose is invalid.");
+        cam.cameraPivot.localPosition = position;
         cam.cameraPivot.localRotation = _anchor.Rotation;
     }
 
@@ -255,14 +328,14 @@ internal sealed class HudViewState : CameraBaseState
         {
             float deadzone = player.controllers.GetLastActiveController()?.type == Rewired.ControllerType.Joystick
                 ? Plugin.CenteringDeadzone.Value : 0.0001f;
-            float pan = player.GetAxis("Pan View");
-            float tilt = player.GetAxis("Tilt View");
+            float pan = CameraPoseMath.Safe(player.GetAxis("Pan View"));
+            float tilt = CameraPoseMath.Safe(player.GetAxis("Tilt View"));
             axes = new Vector2(Mathf.Abs(pan) >= deadzone ? pan : 0f,
                 Mathf.Abs(tilt) >= deadzone ? tilt : 0f);
             if (PlayerSettings.viewInvertPitch) axes.y = -axes.y;
         }
 
-        float dt = Time.unscaledDeltaTime;
+        float dt = CameraPoseMath.Safe(Time.unscaledDeltaTime);
         float speed = PlayerZoom.ScaleLook(120f * PlayerSettings.viewSensitivity * Plugin.FreeLookSensitivity.Value);
         float blend = Mathf.Min(5f * dt / Mathf.Max(PlayerSettings.viewSmoothing, 0.01f), 1f);
         Vector2 head = allowed ? ChaseHeadTracking.Read(cam, hudView: true) : Vector2.zero;
@@ -339,6 +412,8 @@ internal sealed class HudViewState : CameraBaseState
             ? root.InverseTransformPoint(aircraft.cockpitViewPoint.position) : Vector3.zero;
         // The game aligns the seat viewpoint to the cockpit transform on entry.
         Vector3 sight = root.InverseTransformDirection(aircraft.cockpit.transform.forward).normalized;
+        if (!CameraPoseMath.Finite(seat)) seat = Vector3.zero;
+        if (!CameraPoseMath.Finite(sight) || sight.sqrMagnitude < 0.0001f) sight = Vector3.forward;
         float extent = float.NegativeInfinity;
         var exterior = Exterior?.GetValue(aircraft) as Renderer[];
         if (exterior != null)
@@ -356,11 +431,12 @@ internal sealed class HudViewState : CameraBaseState
 
                 Matrix4x4 toAircraft = root.worldToLocalMatrix * renderer.localToWorldMatrix;
                 Bounds bounds = renderer.localBounds;
-                extent = Mathf.Max(extent, HudViewPlacement.ForwardExtent(sight,
+                float projected = HudViewPlacement.ForwardExtent(sight,
                     toAircraft.MultiplyPoint3x4(bounds.center) - seat,
                     toAircraft.MultiplyVector(Vector3.right * bounds.extents.x),
                     toAircraft.MultiplyVector(Vector3.up * bounds.extents.y),
-                    toAircraft.MultiplyVector(Vector3.forward * bounds.extents.z)));
+                    toAircraft.MultiplyVector(Vector3.forward * bounds.extents.z));
+                if (CameraPoseMath.Finite(projected)) extent = Mathf.Max(extent, projected);
             }
         }
 

@@ -22,12 +22,17 @@ internal static class ZoomLookPatches
     static void Prefix(out float? __state)
     {
         __state = null;
-        float amount = PlayerZoom.Amount;
-        if (_overridingSensitivity || amount <= 1f || !Plugin.ZoomSlowsLook.Value) return;
+        try
+        {
+            float amount = PlayerZoom.Amount;
+            float saved = PlayerSettings.viewSensitivity;
+            if (_overridingSensitivity || !CameraPoseMath.Finite(amount) || amount <= 1f || !Plugin.ZoomSlowsLook.Value) return;
 
-        __state = PlayerSettings.viewSensitivity;
-        _overridingSensitivity = true;
-        PlayerSettings.viewSensitivity = __state.Value / amount;
+            __state = saved;
+            _overridingSensitivity = true;
+            PlayerSettings.viewSensitivity = CameraPoseMath.ScaleLook(saved, amount);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("scale native look for zoom", ex); }
     }
 
     [HarmonyPriority(Priority.First)]

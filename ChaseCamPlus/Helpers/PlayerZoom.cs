@@ -14,7 +14,8 @@ internal static class PlayerZoom
     private static Unit _unit;
     private static float _progress;
     internal static float Amount { get; private set; } = 1f;
-    internal static float ScaleLook(float value) => Plugin.ZoomSlowsLook.Value ? value / Amount : value;
+    internal static float ScaleLook(float value) =>
+        CameraPoseMath.ScaleLook(value, Plugin.ZoomSlowsLook.Value ? Amount : 1f);
 
     private static Camera _main, _cockpit;
     private static float _mainFov, _cockpitFov;
@@ -22,18 +23,19 @@ internal static class PlayerZoom
 
     internal static bool BeginCameraUpdate(CameraStateManager cam)
     {
-        if (!Plugin.IsActive || cam != SceneSingleton<CameraStateManager>.i) return false;
-        if (_cameraUpdateDepth++ == 0)
+        if (!Plugin.IsActive || cam == null || cam != SceneSingleton<CameraStateManager>.i) return false;
+        if (_cameraUpdateDepth == 0)
         {
             WeaponCamera.BeforeCameraUpdate(cam);
             Restore();
         }
+        _cameraUpdateDepth++;
         return true;
     }
 
     internal static void EndCameraUpdate(CameraStateManager cam)
     {
-        if (--_cameraUpdateDepth == 0) Apply(cam);
+        if (_cameraUpdateDepth > 0 && --_cameraUpdateDepth == 0) Apply(cam);
     }
 
     internal static float BaseFieldOfView(Camera camera) => camera == _main ? _mainFov : camera.fieldOfView;
@@ -64,9 +66,10 @@ internal static class PlayerZoom
         bool zoom = Input.Read(allowed, bound && player.GetButton(action), pressed,
             Plugin.ZoomModeSetting.Value, uiOpen, mouseOverUi);
         float target = zoom ? 1f : 0f;
-        float seconds = Plugin.ZoomTime.Value;
-        _progress = seconds <= 0f ? target : Mathf.MoveTowards(_progress, target, Time.unscaledDeltaTime / seconds);
-        Amount = Mathf.SmoothStep(1f, Plugin.ZoomFactor.Value, _progress);
+        float seconds = CameraPoseMath.Safe(Plugin.ZoomTime.Value);
+        _progress = seconds <= 0f ? target
+            : Mathf.MoveTowards(CameraPoseMath.Safe(_progress), target, CameraPoseMath.Safe(Time.unscaledDeltaTime) / seconds);
+        Amount = Mathf.SmoothStep(1f, Mathf.Clamp(CameraPoseMath.Safe(Plugin.ZoomFactor.Value, 1f), 1f, 6f), _progress);
         if (_cameraUpdateDepth == 0)
         {
             Restore();
@@ -128,31 +131,44 @@ internal static class PlayerZoom
     // The next native camera update restores these exact base values first.
     private static void Apply(CameraStateManager cam)
     {
-        if (!Plugin.IsActive || Amount == 1f || cam == null || cam != _manager) return;
-        _main = cam.mainCamera;
-        if (_main == null) return;
-        _mainFov = _main.fieldOfView;
+        if (!Plugin.IsActive || !CameraPoseMath.Finite(Amount) || Amount <= 1f || cam == null || cam != _manager) return;
+        var camera = cam.mainCamera;
+        if (camera == null || !CameraPoseMath.Finite(camera.fieldOfView)) return;
+        _main = camera;
+        _mainFov = camera.fieldOfView;
         _main.fieldOfView = _mainFov / Amount;
         if (cam.currentState != cam.cockpitState) return;
-        _cockpit = cam.cockpitCamRender;
-        if (_cockpit != null && _cockpit != _main)
+        var cockpit = cam.cockpitCamRender;
+        if (cockpit != null && cockpit != _main && CameraPoseMath.Finite(cockpit.fieldOfView))
         {
-            _cockpitFov = _cockpit.fieldOfView;
-            _cockpit.fieldOfView = _cockpitFov / Amount;
+            _cockpit = cockpit;
+            _cockpitFov = cockpit.fieldOfView;
+            cockpit.fieldOfView = _cockpitFov / Amount;
         }
     }
 
     private static void Restore()
     {
-        if (_cockpit != null && _cockpit != _main) _cockpit.fieldOfView = _cockpitFov;
-        if (_main != null) _main.fieldOfView = _mainFov;
+        var cockpit = _cockpit;
+        var main = _main;
         _cockpit = _main = null;
+        try
+        {
+            if (cockpit != null && cockpit != main) cockpit.fieldOfView = _cockpitFov;
+        }
+        finally
+        {
+            if (main != null) main.fieldOfView = _mainFov;
+        }
     }
 
     internal static void Dispose()
     {
-        Restore();
         _progress = 0f;
         Amount = 1f;
+        _manager = null;
+        _view = null;
+        _unit = null;
+        Restore();
     }
 }

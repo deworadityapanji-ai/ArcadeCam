@@ -9,42 +9,61 @@ using UnityEngine.Rendering.Universal;
 
 namespace ArcadeCam.Patches;
 
-[HarmonyPatch(typeof(CameraCockpitState), nameof(CameraCockpitState.UpdateState))]
-internal static class HudViewCockpitCycle
+[HarmonyPatch]
+internal static class HudViewNativeCycle
 {
-    private static CameraStateManager _cockpitUpdate;
-    private static bool _deferred;
+    private static CameraStateManager _updatingCamera;
+    private static CameraBaseState _updatingState, _deferred;
 
-    static void Prefix(CameraStateManager cam, out bool __state)
+    static IEnumerable<MethodBase> TargetMethods()
     {
-        __state = _cockpitUpdate == null && Plugin.HudViewInViewCycle.Value && HudViewState.Available(cam);
-        if (__state) _cockpitUpdate = cam;
+        yield return AccessTools.Method(typeof(CameraCockpitState), nameof(CameraCockpitState.UpdateState));
+        yield return AccessTools.Method(typeof(CameraChaseState), nameof(CameraChaseState.UpdateState));
     }
 
-    internal static bool DeferOrbitRequest(CameraStateManager cam, CameraBaseState requested)
+    static void Prefix(CameraBaseState __instance, CameraStateManager cam, out bool __state)
     {
-        if (_cockpitUpdate != cam) return false;
+        __state = cam != null && _updatingCamera == null && cam.currentState == __instance;
+        if (!__state) return;
+        _updatingCamera = cam;
+        _updatingState = __instance;
+    }
 
-        // The actual state request is the evidence of a native short press.
-        // Finish the cockpit update before entering HUD so its tail cannot move the nose camera.
-        if (!HudViewCycle.RouteNativeCockpitRequest(true, cam.currentState == cam.cockpitState,
-            requested == cam.orbitState, Plugin.HudViewInViewCycle.Value, HudViewState.Available(cam)))
-            return false;
+    internal static bool DeferRequest(CameraStateManager cam, CameraBaseState requested)
+    {
+        if (_updatingCamera != cam) return false;
+        var expected = _updatingState == cam.cockpitState ? (CameraBaseState)cam.orbitState : cam.TVState;
+        // These are the requests made by a native short press in these two
+        // states. Chase's Center request is still handled as a recenter.
+        if (!HudViewCycle.RouteNativeRequest(true, _updatingState == cam.currentState, requested == expected,
+            HudViewState.CycleStep(cam, HudViewTransition.NativeCycle))) return false;
 
-        _deferred = true;
+        _deferred = requested;
         return true;
     }
 
+    [HarmonyPriority(Priority.Last)]
     static void Postfix(CameraStateManager cam, ref bool __state)
     {
         if (!__state) return;
         __state = false;
-        bool deferred = _deferred;
+        var deferred = _deferred;
+        var previous = _updatingState;
         Clear();
-        if (!deferred || cam.currentState != cam.cockpitState) return;
+        if (deferred == null || cam.currentState != previous) return;
 
-        if (!HudViewState.TryTransition(cam, HudViewTransition.NativeCycle))
-            cam.SwitchState(cam.orbitState);
+        try
+        {
+            // Enter after the native update tail, which still writes pose/FOV.
+            if (!HudViewState.TryTransition(cam, HudViewTransition.NativeCycle))
+                cam.SwitchState(deferred);
+        }
+        catch (Exception ex)
+        {
+            CameraHookGuard.Report("native HUD view cycle", ex);
+            if (cam.currentState == previous)
+                CameraHookGuard.Run("restore native view cycle", () => cam.SwitchState(deferred));
+        }
     }
 
     static Exception Finalizer(bool __state, Exception __exception)
@@ -55,8 +74,8 @@ internal static class HudViewCockpitCycle
 
     private static void Clear()
     {
-        _deferred = false;
-        _cockpitUpdate = null;
+        _deferred = _updatingState = null;
+        _updatingCamera = null;
     }
 }
 
@@ -72,7 +91,11 @@ internal static class RefreshNoseHud
         yield return AccessTools.Method(typeof(GameplayUI), nameof(GameplayUI.ResumeGame));
     }
 
-    static void Postfix() => HudViewState.SyncIfCurrent(SceneSingleton<CameraStateManager>.i);
+    static void Postfix()
+    {
+        try { HudViewState.SyncIfCurrent(SceneSingleton<CameraStateManager>.i); }
+        catch (Exception ex) { CameraHookGuard.Report("refresh nose HUD", ex); }
+    }
 }
 
 [HarmonyPatch(typeof(PlayerSettings), nameof(PlayerSettings.ApplyPrefs))]
@@ -80,10 +103,14 @@ internal static class RefreshNoseFov
 {
     static void Postfix()
     {
-        var cam = SceneSingleton<CameraStateManager>.i;
-        // The game's ApplyPrefs checks the cockpit state's identity.
-        if (HudViewState.Showing(cam))
-            cam.SetDesiredFoV(PlayerSettings.defaultFoV, PlayerSettings.defaultFoV);
+        try
+        {
+            var cam = SceneSingleton<CameraStateManager>.i;
+            // The game's ApplyPrefs checks the cockpit state's identity.
+            if (HudViewState.Showing(cam))
+                cam.SetDesiredFoV(PlayerSettings.defaultFoV, PlayerSettings.defaultFoV);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("refresh nose FOV", ex); }
     }
 }
 [HarmonyPatch]
@@ -96,14 +123,23 @@ internal static class HudViewWorldRender
 
     static void Prefix(ref CameraData cameraData, out (bool active, Camera previousCamera) __state)
     {
-        bool active = HudViewVisibility.BeginWorldRender(ref cameraData, out Camera previousCamera);
-        __state = (active, previousCamera);
+        __state = default;
+        try
+        {
+            bool active = HudViewVisibility.BeginWorldRender(ref cameraData, out Camera previousCamera);
+            __state = (active, previousCamera);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("begin HUD view world render", ex); }
     }
 
     static Exception Finalizer((bool active, Camera previousCamera) __state, Exception __exception)
     {
         var scope = __state;
-        if (scope.active) HudViewVisibility.EndWorldRender(scope.previousCamera);
+        try
+        {
+            if (scope.active) HudViewVisibility.EndWorldRender(scope.previousCamera);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("end HUD view world render", ex); }
         return __exception;
     }
 }
@@ -120,8 +156,12 @@ internal static class HudViewForwardOpaqueDraw
 
     static void Prefix(object data, ref RenderingData renderingData)
     {
-        if (HudViewVisibility.TrackingOpaqueDraw && IsOpaque.GetValue(data) is true)
-            HudViewVisibility.ObserveOpaqueDraw(renderingData.cameraData.camera);
+        try
+        {
+            if (HudViewVisibility.TrackingOpaqueDraw && IsOpaque.GetValue(data) is true)
+                HudViewVisibility.ObserveOpaqueDraw(renderingData.cameraData.camera);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("observe HUD view forward draw", ex); }
     }
 }
 
@@ -135,7 +175,11 @@ internal static class HudViewDeferredOpaqueDraw
 
     static void Prefix(ref RenderingData renderingData)
     {
-        if (HudViewVisibility.TrackingOpaqueDraw)
-            HudViewVisibility.ObserveOpaqueDraw(renderingData.cameraData.camera);
+        try
+        {
+            if (HudViewVisibility.TrackingOpaqueDraw)
+                HudViewVisibility.ObserveOpaqueDraw(renderingData.cameraData.camera);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("observe HUD view deferred draw", ex); }
     }
 }

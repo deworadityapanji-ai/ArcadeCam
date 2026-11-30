@@ -12,7 +12,12 @@ internal sealed class HudViewLook
     internal Vector2 Advance(Vector2 manualDelta, bool moving, Vector2 headTarget, bool inputAllowed,
         float strength, float delay, float dt, float blend)
     {
-        if (inputAllowed) _manualTarget = Clamp(_manualTarget + manualDelta);
+        if (inputAllowed) _manualTarget = Clamp(_manualTarget + CameraPoseMath.Safe(manualDelta));
+
+        strength = CameraPoseMath.Safe(strength);
+        delay = CameraPoseMath.Safe(delay);
+        dt = CameraPoseMath.Safe(dt);
+        blend = CameraPoseMath.Safe(blend, 1f);
 
         var center = _centering.Read(CenteringBehavior.OnInputRelease, inputAllowed, false,
             moving, strength, delay, dt);
@@ -22,14 +27,15 @@ internal sealed class HudViewLook
             _manualTarget = new Vector2(CameraCentering.Decay(_manualTarget.x, strength, dt),
                 CameraCentering.Decay(_manualTarget.y, strength, dt));
 
-        _manual = Vector2.Lerp(_manual, _manualTarget, blend);
-        _head = Vector2.Lerp(_head, inputAllowed ? Clamp(headTarget) : Vector2.zero, blend);
+        _manual = Clamp(Vector2.Lerp(_manual, _manualTarget, blend));
+        _head = Clamp(Vector2.Lerp(_head, inputAllowed ? Clamp(headTarget) : Vector2.zero, blend));
         return Clamp(_manual + _head);
     }
 
     // Use the native cockpit limits, including for combined manual and tracker angles.
     private static Vector2 Clamp(Vector2 look) =>
-        new Vector2(Mathf.Clamp(look.x, -165f, 165f), Mathf.Clamp(look.y, -65f, 65f));
+        new Vector2(Mathf.Clamp(CameraPoseMath.Safe(look.x), -165f, 165f),
+            Mathf.Clamp(CameraPoseMath.Safe(look.y), -65f, 65f));
 
     internal void ResetManual()
     {

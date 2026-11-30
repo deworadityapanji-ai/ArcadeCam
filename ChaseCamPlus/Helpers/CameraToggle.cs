@@ -1,7 +1,7 @@
 namespace ArcadeCam.Helpers;
 
 /// <summary>
-/// Cycles the player views, with an optional stop at HUD view after the cockpit.
+/// Cycles the player views, with an optional stop at HUD view.
 ///
 /// From any *other* camera — orbit, TV, free, relative — it returns to the cockpit rather than doing
 /// nothing. A key you press mid-fight should never be inert, and "put me back at the controls" is
@@ -21,9 +21,9 @@ public static class CameraToggle
         CameraStateManager cam = SceneSingleton<CameraStateManager>.i;
         // With both bindings on the same button, the native action owns the press
         // and release. Otherwise a single tap would advance the cycle twice.
-        if (cam != null && (cam.currentState == cam.cockpitState || cam.currentState == cam.chaseState
-                || HudViewState.IsCurrent(cam))
-            && Plugin.HudViewInViewCycle.Value && HudViewState.Available(cam) && player.GetButtonDown("Switch View"))
+        if (cam != null && HudViewCycle.NativeOwnsSharedPress(
+            cam.currentState == cam.cockpitState || cam.currentState == cam.chaseState || HudViewState.IsCurrent(cam),
+            Plugin.HudViewInViewCycle.Value, HudViewState.Available(cam), player.GetButtonDown("Switch View")))
             return;
 
         Toggle(cam);
@@ -46,7 +46,7 @@ public static class CameraToggle
         if (picker != null && picker.isOpen)
             return;
 
-        if ((cam.currentState == cam.cockpitState || HudViewState.IsCurrent(cam))
+        if ((cam.currentState == cam.cockpitState || cam.currentState == cam.chaseState || HudViewState.IsCurrent(cam))
             && !PlayerZoom.FlightModalOpen() && HudViewState.TryTransition(cam, HudViewTransition.ViewToggle))
             return;
 

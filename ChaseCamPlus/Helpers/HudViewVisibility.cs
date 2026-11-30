@@ -49,6 +49,12 @@ internal static class HudViewVisibility
 
     private static void BeginCamera(ScriptableRenderContext context, Camera camera)
     {
+        try { ObserveCamera(camera); }
+        catch (System.Exception ex) { CameraHookGuard.Report("observe HUD view camera", ex); }
+    }
+
+    private static void ObserveCamera(Camera camera)
+    {
         if (!_diagnosticPending || camera == null) return;
         var cam = SceneSingleton<CameraStateManager>.i;
         if (!HudViewState.Showing(cam)) return;
@@ -171,6 +177,9 @@ internal static class HudViewVisibility
     }
 
     private static void EndFrame(ScriptableRenderContext context, Camera[] cameras)
+        => CameraHookGuard.Run("log HUD view render", ReportViewRender);
+
+    private static void ReportViewRender()
     {
         if (!_diagnosticPending || HideScopes.Count != 0 || BeganCameras.Count == 0) return;
         var cam = SceneSingleton<CameraStateManager>.i;
@@ -186,8 +195,8 @@ internal static class HudViewVisibility
 
     private static void SceneUnloaded(Scene scene)
     {
-        RestoreInterruptedRender();
-        HudViewState.SceneUnloaded(scene);
+        CameraHookGuard.Run("restore HUD render on scene unload", RestoreInterruptedRender);
+        CameraHookGuard.Run("leave HUD view on scene unload", () => HudViewState.SceneUnloaded(scene));
     }
 
     internal static void Dispose()

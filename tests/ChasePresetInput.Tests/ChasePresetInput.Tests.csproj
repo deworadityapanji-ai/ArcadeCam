@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../TestProgram.cs" Link="TestProgram.cs" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
     <Compile Include="../../ChaseCamPlus/Helpers/ChasePresetInput.cs" Link="ChasePresetInput.cs" />
     <Compile Include="../../ChaseCamPlus/Patches/ChasePresetInputPatches.cs" Link="ChasePresetInputPatches.cs" />
