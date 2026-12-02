@@ -82,7 +82,7 @@ In **Controls**, `NumpadChaseViews` defaults to true. Turn it off to ignore the 
 
 In **ArcadeCam > HUD View** in Configuration Manager, `EnableHudView` defaults to on. Bind **ArcadeCam HUD View** in Flight Controls to use it. **HUD View Forward Offset** defaults to 0.25 m ahead of the estimated nose and ranges from 0 to 5 m. The view uses the game's cockpit FOV and supports **ArcadeCam Zoom**.
 
-`HudViewInViewCycle` is on by default. **HUD view position in cycle** applies to both a short press of the game's **Switch View** and **ArcadeCam View Toggle**. The default, **After cockpit**, goes cockpit → HUD view → chase. From chase, **Switch View** continues through the native cycle and **ArcadeCam View Toggle** returns to cockpit. **After chase** goes cockpit → chase → HUD view → cockpit with either action. Turn `HudViewInViewCycle` off to enter HUD view only with its dedicated binding.
+`HudViewInViewCycle` is on by default. With **HUD view position in cycle** set to **After cockpit**, native **Switch View** goes cockpit → HUD view → chase → cinematic → cockpit. **After chase** goes cockpit → chase → HUD view → cinematic → cockpit. **ArcadeCam View Toggle** cycles cockpit, HUD view and chase in the selected order. Turn `HudViewInViewCycle` off to enter HUD view only with its dedicated binding.
 
 - `HudViewFreeLook` uses **ArcadeCam Free Look** and the same Pan View and Tilt View bindings as chase. The camera turns in place at the nose. Press the game's **Center View** action to reset manual look.
 - `HudViewFreeLookOnEntry` starts free look automatically in HUD view when **ToggleFreeLook** is on. It defaults to on. Hold mode still requires holding the Free Look binding.

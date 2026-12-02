@@ -631,7 +631,12 @@ void RunTests()
             Expect(cockpit == (afterChase ? HudViewCycleStep.Chase : HudViewCycleStep.Hud), true, $"{source} {position}: cockpit");
             Expect(chase == (afterChase ? HudViewCycleStep.Hud : HudViewCycleStep.ExistingRoute), true, $"{source} {position}: chase");
             Expect(HudViewCycle.Transition(false, false, true, true, true, source, position)
-                == (afterChase ? HudViewCycleStep.Cockpit : HudViewCycleStep.Chase), true, $"{source} {position}: HUD exit");
+                == (afterChase
+                    ? source == HudViewTransition.NativeCycle ? HudViewCycleStep.Cinematic : HudViewCycleStep.Cockpit
+                    : HudViewCycleStep.Chase), true, $"{source} {position}: HUD exit");
+            Expect(HudViewCycle.Transition(false, false, true, true, true, source, position, canUseTv: false)
+                == (afterChase ? HudViewCycleStep.Cockpit : HudViewCycleStep.Chase), true,
+                $"{source} {position}: unavailable cinematic falls back to the flight cycle");
             Expect(HudViewCycle.Transition(false, false, false, true, true, source, position) == HudViewCycleStep.ExistingRoute,
                 true, $"{source} {position}: other cameras keep their route");
             Expect(HudViewCycle.Transition(false, false, true, true, false, source, position) == HudViewCycleStep.Remembered,
@@ -665,6 +670,15 @@ void RunTests()
         Expect(HudViewCycle.NativeOwnsSharedPress(true, true, false, true), false, "Unavailable HUD leaves the old binding behavior");
         Expect(HudViewCycle.NativeOwnsSharedPress(true, true, true, false), false, "A separate toggle press works on its own");
     }
+    Expect(HudViewCycle.Transition(false, true, false, true, true, HudViewTransition.NativeCycle,
+        HudViewCyclePosition.AfterCockpit) == HudViewCycleStep.ExistingRoute, true,
+        "AfterCockpit leaves stock chase-to-cinematic handling active");
+    Expect(HudViewCycle.Transition(false, false, true, true, true, HudViewTransition.NativeCycle,
+        HudViewCyclePosition.AfterChase) == HudViewCycleStep.Cinematic, true,
+        "AfterChase inserts HUD before the stock cinematic stop");
+    Expect(HudViewCycle.Transition(false, false, true, true, false, HudViewTransition.NativeCycle,
+        HudViewCyclePosition.AfterChase, canUseTv: false) == HudViewCycleStep.Remembered, true,
+        "A lost followed unit exits through the existing safe lifecycle return");
     var newIds = actionNames.Select(n => StableActionId.For("ArcadeCam::" + n)).ToArray();
     Expect(newIds.Distinct().Count() == newIds.Length, true, "ArcadeCam input actions have unique stable ids");
     Expect(newIds.Intersect(actionNames.Take(4).Select(n => StableActionId.For("ChaseCamPlus::" + n))).Any(), false, "ArcadeCam input ids do not collide with original ChaseCamPlus bindings");

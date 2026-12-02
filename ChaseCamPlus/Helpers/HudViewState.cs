@@ -109,7 +109,8 @@ internal sealed class HudViewState : CameraBaseState
 
     internal static HudViewCycleStep CycleStep(CameraStateManager cam, HudViewTransition source) =>
         HudViewCycle.Transition(cam.currentState == cam.cockpitState, cam.currentState == cam.chaseState,
-            IsCurrent(cam), Plugin.HudViewInViewCycle.Value, Available(cam), source, Plugin.HudViewPositionInCycle.Value);
+            IsCurrent(cam), Plugin.HudViewInViewCycle.Value, Available(cam), source, Plugin.HudViewPositionInCycle.Value,
+            GameManager.gameState != GameState.Editor && cam.followingUnit != null && cam.TVState != null);
 
     internal static bool TryTransition(CameraStateManager cam, HudViewTransition source)
     {
@@ -134,7 +135,8 @@ internal sealed class HudViewState : CameraBaseState
 
         View._exitSource = source;
         CameraBaseState destination = next == HudViewCycleStep.Cockpit ? cam.cockpitState
-            : next == HudViewCycleStep.Chase ? cam.chaseState : View.ReturnDestination(cam);
+            : next == HudViewCycleStep.Chase ? cam.chaseState
+            : next == HudViewCycleStep.Cinematic ? cam.TVState : View.ReturnDestination(cam);
         cam.SwitchState(destination);
         return true;
     }

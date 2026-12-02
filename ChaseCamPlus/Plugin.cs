@@ -339,7 +339,9 @@ public class Plugin : BaseUnityPlugin
         HudViewHeadTracking = Config.Bind("HUD View", "HudViewHeadTracking", true,
             "Turn the HUD-view camera with the game's enabled head tracker. Uses the chase tracker scale and pitch inversion.");
         HudViewPositionInCycle = Config.Bind("HUD View", "HUD view position in cycle", HudViewCyclePosition.AfterCockpit,
-            "Where HUD view appears when the view cycle includes it: after cockpit or after chase.");
+            "Native Switch View: After cockpit = cockpit > HUD view > chase > cinematic > cockpit. "
+            + "After chase = cockpit > chase > HUD view > cinematic > cockpit. "
+            + "ArcadeCam View Toggle cycles the same three flight views without cinematic.");
         HudViewCentering = Config.Bind("HUD View", "HudViewCentering", false,
             "Return manual look to center when look input stops. Uses the chase centering delay and strength.");
         HudViewForwardOffset = Config.Bind("HUD View", "HUD View Forward Offset", 0.25f,

@@ -2,7 +2,7 @@
 
 namespace ArcadeCam.Helpers;
 
-internal enum HudViewCycleStep { ExistingRoute, Hud, Chase, Cockpit, Remembered }
+internal enum HudViewCycleStep { ExistingRoute, Hud, Chase, Cockpit, Remembered, Cinematic }
 internal enum HudViewTransition { Key, NativeCycle, ViewToggle, Lifecycle }
 public enum HudViewCyclePosition { AfterCockpit, AfterChase }
 
@@ -16,7 +16,7 @@ internal static class HudViewCycle
         flightView && includeHud && available && nativeDown;
 
     internal static HudViewCycleStep Transition(bool inCockpit, bool inChase, bool inHud,
-        bool includeHud, bool available, HudViewTransition source, HudViewCyclePosition position)
+        bool includeHud, bool available, HudViewTransition source, HudViewCyclePosition position, bool canUseTv = true)
     {
         if (source == HudViewTransition.Key || source == HudViewTransition.Lifecycle)
         {
@@ -28,6 +28,8 @@ internal static class HudViewCycle
         if (!available) return HudViewCycleStep.ExistingRoute;
 
         bool afterChase = position == HudViewCyclePosition.AfterChase;
+        if (inHud && includeHud && afterChase && source == HudViewTransition.NativeCycle)
+            return canUseTv ? HudViewCycleStep.Cinematic : HudViewCycleStep.Cockpit;
         if (inHud)
             return (includeHud ? afterChase : source == HudViewTransition.ViewToggle)
                 ? HudViewCycleStep.Cockpit : HudViewCycleStep.Chase;
