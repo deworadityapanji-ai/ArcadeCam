@@ -1,0 +1,15 @@
+// Level flight at 3,000 m in the KR-67 with ArcadeCam's build, for checking the chase framing settings
+// (CameraOrbitPitch, CameraOrbitYaw, CameraSideOffset, CameraTilt) and NumpadChaseViews by hand under
+// `launch --input`: switch to chase, then change the settings live with `call config` and screenshot.
+{
+  "mission": "airborne",
+  "mods": "clean",
+  "plugins": ["../../ChaseCamPlus/bin/Release/net472"],
+  "timeout": 600,
+  "config": { "ArcadeCam": { "HUD View": { "HudViewInViewCycle": false } } },
+  "steps": [
+    { "fly": { "mode": "hold", "alt_msl_m": 3000, "hdg_deg": 0, "throttle": 0.8 } },
+    { "wait": { "path": "own.alt_msl_m", "near": 3000, "tol": 100 }, "timeout": 30, "hold": 2, "label": "level at 3,000 m" },
+    { "check": { "path": "own.alive", "eq": true }, "label": "the jet flies level" },
+  ],
+}

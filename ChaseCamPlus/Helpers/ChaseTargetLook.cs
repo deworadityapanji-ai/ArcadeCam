@@ -10,6 +10,7 @@ internal static class ChaseTargetLook
     private static Vector3 _baseLocalPosition;
     private static Quaternion _baseLocalRotation = Quaternion.identity;
     private static Transform _cameraTransform;
+    private static Unit _baseUnit;
     private static bool _hasPoseOverride;
     private static bool _suppressUntilRelease;
 
@@ -21,6 +22,9 @@ internal static class ChaseTargetLook
         _targetRotation = Quaternion.identity;
         _targetOffset = Vector3.zero;
         _cameraTransform = null;
+        _baseUnit = null;
+        _baseLocalPosition = Vector3.zero;
+        _baseLocalRotation = Quaternion.identity;
         _hasPoseOverride = false;
         _suppressUntilRelease = false;
     }
@@ -35,12 +39,14 @@ internal static class ChaseTargetLook
     {
         // Neither the target-facing position nor rotation may feed back into vanilla's
         // chase smoothing. Local coordinates also survive aircraft/origin movement.
-        if (_hasPoseOverride && cam != null && _cameraTransform == cam.transform)
+        bool hadOverride = _hasPoseOverride;
+        _hasPoseOverride = false;
+        if (hadOverride && cam != null && _cameraTransform == cam.transform
+            && _baseUnit == cam.followingUnit && cam.transform.parent == cam.cameraPivot)
         {
             cam.transform.localPosition = _baseLocalPosition;
             cam.transform.localRotation = _baseLocalRotation;
         }
-        _hasPoseOverride = false;
     }
 
     internal static bool IsActive() =>
@@ -115,10 +121,12 @@ internal static class ChaseTargetLook
         _baseLocalPosition = cam.transform.localPosition;
         _baseLocalRotation = cam.transform.localRotation;
         _cameraTransform = cam.transform;
+        _baseUnit = cam.followingUnit;
         _hasPoseOverride = true;
 
         float blend = Mathf.SmoothStep(0f, 1f, weight);
         cam.transform.position = pivot + Vector3.Slerp(baseOffset, _targetOffset, blend);
+        CameraSeparation.Mark(cam, "chase target look");
         CameraTerrainAvoidance.Apply(cam, pivot);
 
         if (tracking)
@@ -134,7 +142,7 @@ internal static class ChaseTargetLook
                 if (up.sqrMagnitude < 0.0001f)
                     up = Vector3.ProjectOnPlane(cam.transform.forward, direction.normalized);
                 _targetRotation = Quaternion.Slerp(
-                    _targetRotation, Quaternion.LookRotation(direction, up), t);
+                    _targetRotation, CameraPoseMath.LookRotationOr(direction, up, _targetRotation), t);
             }
         }
         cam.transform.rotation = Quaternion.Slerp(baseRotation, _targetRotation, blend);

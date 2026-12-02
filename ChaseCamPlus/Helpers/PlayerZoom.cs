@@ -19,23 +19,23 @@ internal static class PlayerZoom
 
     private static Camera _main, _cockpit;
     private static float _mainFov, _cockpitFov;
-    private static int _cameraUpdateDepth;
+    private static readonly CameraFrameScope CameraUpdates = new();
 
-    internal static bool BeginCameraUpdate(CameraStateManager cam)
+    internal static int? BeginCameraUpdate(CameraStateManager cam)
     {
-        if (!Plugin.IsActive || cam == null || cam != SceneSingleton<CameraStateManager>.i) return false;
-        if (_cameraUpdateDepth == 0)
+        if (!Plugin.IsActive || cam == null || cam != SceneSingleton<CameraStateManager>.i) return null;
+        int frame = Time.frameCount;
+        if (!CameraUpdates.Active(frame))
         {
             WeaponCamera.BeforeCameraUpdate(cam);
             Restore();
         }
-        _cameraUpdateDepth++;
-        return true;
+        return CameraUpdates.Begin(frame);
     }
 
-    internal static void EndCameraUpdate(CameraStateManager cam)
+    internal static void EndCameraUpdate(CameraStateManager cam, int token)
     {
-        if (_cameraUpdateDepth > 0 && --_cameraUpdateDepth == 0) Apply(cam);
+        if (CameraUpdates.End(token)) Apply(cam);
     }
 
     internal static float BaseFieldOfView(Camera camera) => camera == _main ? _mainFov : camera.fieldOfView;
@@ -70,7 +70,7 @@ internal static class PlayerZoom
         _progress = seconds <= 0f ? target
             : Mathf.MoveTowards(CameraPoseMath.Safe(_progress), target, CameraPoseMath.Safe(Time.unscaledDeltaTime) / seconds);
         Amount = Mathf.SmoothStep(1f, Mathf.Clamp(CameraPoseMath.Safe(Plugin.ZoomFactor.Value, 1f), 1f, 6f), _progress);
-        if (_cameraUpdateDepth == 0)
+        if (!CameraUpdates.Active(Time.frameCount))
         {
             Restore();
             Apply(cam);
@@ -99,7 +99,7 @@ internal static class PlayerZoom
         if (DynamicMap.mapMaximized || CursorManager.GetFlag(CursorFlags.Map)) return "full map is open";
         if (CursorManager.GetFlag(CursorFlags.Chat | CursorFlags.Dialogue)) return "chat or dialogue is open";
         if (InputFieldChecker.InsideInputField) return "text input is focused";
-        if (RadialMenuMain.IsInUse()) return "radial menu is open";
+        if (SceneSingleton<RadialMenuMain>.i != null && RadialMenuMain.IsInUse()) return "radial menu is open";
         var picker = SceneSingleton<CameraControlUI>.i;
         if (picker != null && picker.isOpen) return "camera picker is open";
         if (CursorManager.GetFlag(CursorFlags.SelectionMenu | CursorFlags.Loading))
@@ -169,6 +169,8 @@ internal static class PlayerZoom
         _manager = null;
         _view = null;
         _unit = null;
+        Input.Reset();
+        CameraUpdates.Active(Time.frameCount); // Discard stale scopes, retain live native callers.
         Restore();
     }
 }

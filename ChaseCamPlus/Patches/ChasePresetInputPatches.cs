@@ -42,6 +42,8 @@ internal static class ChasePresetInputPatches
             && Plugin.WeaponCameraActionId >= 0 && player != null
             && ChaseInput.IsAllowed(SceneSingleton<CameraStateManager>.i)
             && player.GetButtonDown(Plugin.WeaponCameraActionId);
-        return ChasePresetInput.Read(key, keyDown, weaponRequested);
+        bool passed = ChasePresetInput.Read(key, keyDown, weaponRequested, !Plugin.IsActive || Plugin.NumpadChaseViews.Value);
+        ChaseDiagnostics.ObserveNumpad(key, keyDown, passed);
+        return passed;
     }
 }

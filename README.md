@@ -26,7 +26,7 @@ The aim is a more familiar, customizable view of the action while keeping the ga
 | Preset | What it does |
 | --- | --- |
 | **NuclearOptionPlus** | Aircraft-relative horizon and instruments, with free look and no automatic centering or added speed/pitch motion. |
-| **AceCombat** | Closer framing, camera-fixed instruments, speed-related camera motion and strong centering after you release the look input. |
+| **AceCombat** | Closer framing with a slightly raised camera (+2.5 m), camera-fixed instruments, speed-related camera motion and strong centering after you release the look input. |
 | **AceCombat8** | The AceCombat setup with added pitch anticipation for more dynamic maneuver framing. |
 | **WarThunder** | Level horizon, camera-fixed instruments and free look without automatic centering or added speed/pitch motion. |
 | **Orbit** | Vanilla-style orbit framing with a level horizon, centered aircraft and camera-fixed instruments. Retains ArcadeCam controls and features, without cinematic drift or added speed/pitch motion. |
@@ -71,6 +71,12 @@ No new bindings are assigned automatically. Flight axes stay independent of came
 Keep holding Weapon Camera through impact to watch the explosion and, when available, the damaged target or wreckage. Release to return; in toggle mode, press again. **WeaponCameraHideHud** hides the native HUD during the full sequence. **WeaponCameraImpactShake** adjusts the explosion kick, including an off setting.
 
 See [configuration details](docs/CONFIGURATION.md), [building from source](docs/BUILDING.md), and [testing notes](docs/TESTING.md).
+
+### Chase framing settings
+
+Configuration Manager's **Chase Position** section includes four settings that default to zero. `CameraOrbitPitch` (-45 to 60 degrees) raises or lowers the camera on an arc, and `CameraOrbitYaw` (-180 to 180 degrees) moves it around the aircraft, with positive yaw moving to the right. `CameraSideOffset` (-15 to 15 meters) adds a shoulder slide. The order is distance, height, orbit pitch/yaw, then side slide. `CameraTilt` (-30 to 30 degrees) adds final downward aim after free look and target look. The level-horizon Orbit style owns its rotation and skips this extra tilt.
+
+In **Controls**, `NumpadChaseViews` defaults to true. Turn it off to ignore the game's fixed numpad 0–9 chase shortcuts. The editor H shortcut remains available.
 
 ### Nose HUD view settings
 

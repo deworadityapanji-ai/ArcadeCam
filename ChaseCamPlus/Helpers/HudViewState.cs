@@ -20,6 +20,7 @@ internal sealed class HudViewState : CameraBaseState
     private static readonly FieldInfo Exterior = AccessTools.Field(typeof(Aircraft), "exteriorRenderers");
     private static readonly FieldInfo FlightCanvas = AccessTools.Field(typeof(FlightHud), "canvas");
     private static bool _uiWasOpen;
+    private static readonly HudCycleInputGate InputCycle = new();
     private CameraStateManager _manager;
     private Aircraft _aircraft;
     private Transform _pivotParent;
@@ -31,6 +32,7 @@ internal sealed class HudViewState : CameraBaseState
     private readonly HudViewLook _look = new();
 
     internal static bool IsCurrent(CameraStateManager cam) => cam != null && cam.currentState == View;
+    internal static bool SwitchedByInputThisFrame(CameraStateManager cam) => InputCycle.Switched(cam, Time.frameCount);
     internal static bool Showing(CameraStateManager cam) => IsCurrent(cam) && OwnsAircraft(cam);
 
     internal static bool OwnsAircraft(CameraStateManager cam) => Plugin.IsActive
@@ -111,9 +113,11 @@ internal sealed class HudViewState : CameraBaseState
 
     internal static bool TryTransition(CameraStateManager cam, HudViewTransition source)
     {
+        if (source != HudViewTransition.Lifecycle && SwitchedByInputThisFrame(cam)) return true;
         var previousState = cam.currentState;
         var next = CycleStep(cam, source);
         if (next == HudViewCycleStep.ExistingRoute) return false;
+        if (source != HudViewTransition.Lifecycle) InputCycle.Mark(cam, Time.frameCount);
         if (next == HudViewCycleStep.Hud)
         {
             View._previous = previousState == cam.cockpitState ? HudViewReturn.Cockpit : HudViewReturn.Chase;
@@ -192,6 +196,8 @@ internal sealed class HudViewState : CameraBaseState
         _pivotParent = _aircraft.transform;
         cam.cameraPivot.SetParent(_pivotParent, false);
         cam.transform.SetParent(cam.cameraPivot, false);
+        cam.cameraPivot.localScale = CameraSeparationMath.InverseScale(_pivotParent.lossyScale);
+        cam.transform.localScale = CameraSeparationMath.InverseScale(cam.cameraPivot.lossyScale);
         cam.transform.localPosition = Vector3.zero;
         cam.transform.localRotation = Quaternion.identity;
         _freeLook.Enter(Time.frameCount,
@@ -277,8 +283,16 @@ internal sealed class HudViewState : CameraBaseState
         CameraHookGuard.Run("detach HUD view rig", () =>
         {
             if (cam.cameraPivot == null) return;
-            if (cam.transform.parent == cam.cameraPivot) cam.transform.SetParent(null, true);
-            if (cam.cameraPivot.parent == pivotParent) cam.cameraPivot.SetParent(null, true);
+            if (cam.transform.parent == cam.cameraPivot)
+            {
+                cam.transform.SetParent(null, true);
+                cam.transform.localScale = Vector3.one;
+            }
+            if (cam.cameraPivot.parent == pivotParent)
+            {
+                cam.cameraPivot.SetParent(null, true);
+                cam.cameraPivot.localScale = Vector3.one;
+            }
         });
         CameraHookGuard.Run("restore HUD view FOV", () =>
         {
@@ -306,13 +320,20 @@ internal sealed class HudViewState : CameraBaseState
 
     private void SetPose(CameraStateManager cam)
     {
-        float offset = Mathf.Clamp(CameraPoseMath.Safe(Plugin.HudViewForwardOffset.Value, 0.25f), 0f, 5f);
-        Vector3 position = _anchor.Position + _anchor.Rotation * Vector3.forward * offset;
+        Vector3 position = LocalNose();
         if (!CameraPoseMath.Finite(position) || !CameraPoseMath.ValidRotation(_anchor.Rotation))
             throw new InvalidOperationException("HUD view nose pose is invalid.");
         cam.cameraPivot.localPosition = position;
         cam.cameraPivot.localRotation = _anchor.Rotation;
     }
+
+    private Vector3 LocalNose()
+    {
+        float offset = Mathf.Clamp(CameraPoseMath.Safe(Plugin.HudViewForwardOffset.Value, 0.25f), 0f, 5f);
+        return _anchor.Position + _anchor.Rotation * Vector3.forward * offset;
+    }
+
+    internal static Vector3 ExpectedNose() => View._pivotParent.TransformPoint(View.LocalNose());
 
     private void UpdateLook(CameraStateManager cam)
     {
@@ -443,7 +464,7 @@ internal sealed class HudViewState : CameraBaseState
         return new NoseAnchor
         {
             Position = seat + sight * HudViewPlacement.NoseDistance(extent, aircraft.maxRadius),
-            Rotation = Quaternion.LookRotation(sight, Vector3.up)
+            Rotation = CameraPoseMath.LookRotationOr(sight, Vector3.up, Quaternion.identity)
         };
     }
 }

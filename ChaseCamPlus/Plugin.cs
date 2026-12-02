@@ -14,6 +14,8 @@ public class Plugin : BaseUnityPlugin
 {
     internal static new ManualLogSource Logger;
     public static Plugin Instance;
+    /// <summary>Last completed chase frame and cumulative numpad reads for NO-Agentic-Framework.</summary>
+    public static object AgenticState() => ChaseDiagnostics.AgenticState();
     private ChaseHudUpdater _hudUpdater;
     private HudViewLateUpdater _hudViewUpdater;
 
@@ -109,6 +111,8 @@ public class Plugin : BaseUnityPlugin
     public static ConfigEntry<float> CenteringDeadzone;
     public static ConfigEntry<float> CameraDistanceScale;
     public static ConfigEntry<float> CameraHeightOffset;
+    public static ConfigEntry<float> CameraOrbitPitch, CameraOrbitYaw, CameraSideOffset, CameraTilt;
+    public static ConfigEntry<bool> NumpadChaseViews;
     public static ConfigEntry<float> MinimumZoomFraction;
     public static ConfigEntry<bool> LookAtTargetInChase;
     public static ConfigEntry<bool> ToggleFreeLook;
@@ -270,6 +274,20 @@ public class Plugin : BaseUnityPlugin
             SectionGeometry, "CameraHeightOffset", 0f,
             new ConfigDescription("Extra camera height in meters relative to the aircraft. Uses world up in level-horizon view.",
                 new AcceptableValueRange<float>(-20f, 30f)));
+        CameraOrbitPitch = Config.Bind(SectionGeometry, "CameraOrbitPitch", 0f,
+            new ConfigDescription("Rotate the chase boom vertically in degrees. Positive raises the camera.",
+                new AcceptableValueRange<float>(-45f, 60f)));
+        CameraOrbitYaw = Config.Bind(SectionGeometry, "CameraOrbitYaw", 0f,
+            new ConfigDescription("Rotate the chase boom sideways in degrees. Positive moves it to the aircraft's right.",
+                new AcceptableValueRange<float>(-180f, 180f)));
+        CameraSideOffset = Config.Bind(SectionGeometry, "CameraSideOffset", 0f,
+            new ConfigDescription("Slide the chase camera to the right in meters for a shoulder view.",
+                new AcceptableValueRange<float>(-15f, 15f)));
+        CameraTilt = Config.Bind(SectionGeometry, "CameraTilt", 0f,
+            new ConfigDescription("Extra pitch after chase aiming, in degrees. Positive looks down. The level-horizon Orbit style owns its own rotation.",
+                new AcceptableValueRange<float>(-30f, 30f)));
+        NumpadChaseViews = Config.Bind("Controls", "NumpadChaseViews", true,
+            "The game switches chase views with numpad 0–9; these keys are not in the keybinding menu. Off: ignore them.");
         MinimumZoomFraction = Config.Bind(
             SectionGeometry, "MinimumZoomFraction", 0.25f,
             new ConfigDescription("Closest distance allowed by the game's existing Zoom View control, as a fraction of the normal boom. 0.25 permits quarter distance.",

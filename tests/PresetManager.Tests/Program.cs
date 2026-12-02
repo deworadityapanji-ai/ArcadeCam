@@ -33,20 +33,32 @@ void RunTests()
     Boot();
     Plugin.CameraDistanceScale.Value = 1.23f;
     Plugin.CameraHeightOffset.Value = 4f;
+    Plugin.CameraOrbitPitch.Value = 12f;
+    Plugin.CameraOrbitYaw.Value = 35f;
+    Plugin.CameraSideOffset.Value = 2f;
+    Plugin.CameraTilt.Value = 6f;
     Plugin.Preset.Value = CameraPreset.AceCombat;
+    Check(Plugin.CameraHeightOffset.Value == 2.5f, "Ace Combat raises the camera by 2.5 meters");
+    Check(Plugin.CameraOrbitPitch.Value == 0f && Plugin.CameraOrbitYaw.Value == 0f
+        && Plugin.CameraSideOffset.Value == 0f && Plugin.CameraTilt.Value == 0f, "Named preset clears custom angles and shoulder offset");
     Check(Plugin.CenteringEnabled.Value && Plugin.CenteringForce.Value >= 0.9f, "Ace Combat applies strong centering");
     Check(Plugin.SpeedMotionEnabled.Value && !Plugin.PitchFollowEnabled.Value, "Ace Combat speed motion applies");
     Check(Math.Abs(Plugin.CenteringDelay.Value - 0.55f) < 0.001f, "Ace Combat applies the requested 55-percent delay");
     Check(Plugin.Preset.Value == CameraPreset.AceCombat, "Applying a named preset does not recursively change it to Custom");
     Plugin.Preset.Value = CameraPreset.AceCombat8;
+    Check(Plugin.CameraHeightOffset.Value == 2.5f, "Ace Combat 8 raises the camera by 2.5 meters");
     Check(Plugin.PitchFollowEnabled.Value, "Ace Combat 8 applies pitch anticipation");
     Check(Math.Abs(Plugin.CenteringDelay.Value - 0.55f) < 0.001f, "Ace Combat 8 applies the same delay");
     Plugin.Preset.Value = CameraPreset.WarThunder;
+    Check(Plugin.CameraHeightOffset.Value == 0f, "War Thunder clears the extra camera height");
     Check(Plugin.LevelHorizonByDefault.Value && !Plugin.CenteringEnabled.Value, "War Thunder applies level horizon without centering");
     Plugin.Preset.Value = CameraPreset.Custom;
     Check(Math.Abs(Plugin.CameraDistanceScale.Value - 1.23f) < 0.001f, "Named preset hopping preserves saved Custom distance");
     Check(Plugin.CameraHeightOffset.Value == 4f, "Custom restores camera height");
+    Check(Plugin.CameraOrbitPitch.Value == 12f && Plugin.CameraOrbitYaw.Value == 35f
+        && Plugin.CameraSideOffset.Value == 2f && Plugin.CameraTilt.Value == 6f, "Custom restores saved angles and shoulder offset");
     Plugin.Preset.Value = CameraPreset.NuclearOptionPlus;
+    Check(Plugin.CameraHeightOffset.Value == 0f, "Plus clears the extra camera height");
     Check(!Plugin.LevelHorizonByDefault.Value && !Plugin.SpeedMotionEnabled.Value && !Plugin.PitchFollowEnabled.Value, "Plus clears additional motion");
     Plugin.Preset.Value = CameraPreset.AceCombat8;
     Plugin.CameraDistanceScale.Value = 0.67f;
@@ -145,6 +157,9 @@ void RunTests()
         "Custom explicitly restores compatibility/audio choices");
     string custom = File.ReadAllText(Path.Combine(root, "ArcadeCam.custom.cfg"));
     Check(!custom.Contains("EnableArcadeCam") && !custom.Contains("\nPreset ="), "Custom does not overwrite plugin ownership or preset selection");
+    Plugin.Preset.Value = CameraPreset.Orbit;
+    Check(Plugin.CameraHeightOffset.Value == 0f, "Orbit clears the extra camera height");
+    Check(PresetValues.For(CameraPreset.Custom).Height == 0f, "Custom factory values have no added height");
     Console.WriteLine($"PASS: {checks} checks using real BepInEx config serialization, saved profiles and restarts.");
     Console.WriteLine("Temporary test configs: " + root);
 }

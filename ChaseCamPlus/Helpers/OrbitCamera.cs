@@ -10,14 +10,15 @@ internal static class OrbitCamera
     private static Quaternion _rotation;
     private static bool _ready;
 
-    internal static void Reset() { Course.Reset(); _ready = false; }
+    internal static void Reset() { Course.Reset(); _ready = false; _rotation = Quaternion.identity; }
 
     internal static void ReadPose(CameraStateManager cam, float zoom,
         out Vector3 offset, out Quaternion rotation)
     {
         float dt = Time.unscaledDeltaTime;
         Vector3 heading = Course.Advance(cam.followingRB.velocity, cam.followingRB.transform.forward, dt);
-        Quaternion desired = Quaternion.LookRotation(heading, Vector3.up) * Quaternion.Euler(20f, 0f, 0f);
+        Quaternion desired = CameraPoseMath.LookRotationOr(heading, Vector3.up, cam.cameraPivot.rotation)
+            * Quaternion.Euler(20f, 0f, 0f);
         _rotation = _ready
             ? Quaternion.Lerp(_rotation, desired, Mathf.Clamp01(5f * dt / Mathf.Max(PlayerSettings.viewSmoothing, 0.01f)))
             : desired;

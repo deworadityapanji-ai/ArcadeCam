@@ -21,7 +21,7 @@ internal static class ChasePivotSmoothing
     private static Unit _unit;
     private static Quaternion _prevTarget, _prevPivot;
 
-    internal static void Reset() { _has = false; _unit = null; }
+    internal static void Reset() { _has = false; _unit = null; _prevTarget = _prevPivot = Quaternion.identity; }
 
     internal static void Apply(CameraStateManager cam, Vector3 targetVector, ref Quaternion rotationPrev)
     {
@@ -29,7 +29,7 @@ internal static class ChasePivotSmoothing
         Transform aircraft = cam.followingUnit.transform;
         Vector3 forward = aircraft.right * targetVector.x + aircraft.up * targetVector.y + aircraft.forward * targetVector.z;
         if (forward.sqrMagnitude < 0.000001f) { Reset(); return; }
-        Quaternion target = Quaternion.LookRotation(forward, aircraft.up);
+        Quaternion target = CameraPoseMath.LookRotationOr(forward, aircraft.up, cam.cameraPivot.rotation);
         float tau = Mathf.Max(PlayerSettings.viewSmoothing, 0f) / 5f;
         float dt = Time.unscaledDeltaTime;
 

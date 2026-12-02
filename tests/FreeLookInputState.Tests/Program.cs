@@ -41,6 +41,112 @@ void RunTests()
     Expect(CameraRigRecoveryGate.LostTrackingCockpit(true, true, true), true,
         "A missing cockpit on a tracked living aircraft can become a structural fault");
 
+    Expect(CameraSeparationMath.Collapsed(0f, 20f), true, "A finite position at the pivot is collapsed");
+    Expect(CameraSeparationMath.Collapsed(6.9f, 20f), true, "Distance below 35% is a collapse candidate");
+    Expect(CameraSeparationMath.Collapsed(7f, 20f), false, "Distance at the cutoff is allowed");
+    Expect(CameraSeparationMath.Collapsed(1.5f, 2f), false, "A deliberately close preset uses its own threshold");
+    Expect(CameraSeparationMath.Collapsed(float.NaN, 20f), false, "Non-finite poses belong to hard recovery");
+    Expect(CameraSeparationMath.PastHudAnchor(3f), false, "HUD anchor tolerance includes its boundary");
+    Expect(CameraSeparationMath.PastHudAnchor(3.1f), true, "HUD drift beyond its tolerance is detected");
+    var separationGate = new CameraRigRecoveryGate();
+    const string collapse = "collapsed camera";
+    const float debounce = CameraSeparationMath.DebounceSeconds;
+    Expect(separationGate.Allow(0f, true, collapse, false, debounce), false, "A single collapsed frame is allowed");
+    Expect(separationGate.Allow(0.29f, true, collapse, false, debounce), false, "A collapse under 0.3 seconds is allowed");
+    Expect(separationGate.Allow(0.3f, false, collapse, false, debounce), false, "A blocked frame clears the collapse timer");
+    Expect(separationGate.Allow(1f, true, collapse, false, debounce), false, "A resumed collapse starts a fresh timer");
+    Expect(separationGate.Allow(1.31f, true, collapse, false, debounce), true, "Persistent collapse can restore the pose");
+    Expect(separationGate.Allow(1.8f, true, collapse, false, debounce), false, "Repeated correction respects the cooldown");
+    Expect(CameraSeparationMath.SafePreset(Vector3.zero, 20f) == new Vector3(0f, 2f, -20f), true,
+        "Empty preset falls back behind the airframe");
+    Expect(CameraSeparationMath.SafePreset(Vector3.zero, 0f).z == -10f, true,
+        "Missing aircraft dimensions still give the camera room behind the airframe");
+    Expect(CameraSeparationMath.SafePreset(new Vector3(0.05f, 0f, 0f), 20f).z == -20f, true,
+        "Tiny malformed preset uses the airframe-size fallback");
+    var wingPreset = new Vector3(2f, 1f, 0f);
+    Expect(CameraSeparationMath.SafePreset(wingPreset, 20f) == wingPreset, true, "Valid close wing presets are preserved");
+    Expect(CameraSeparationMath.ChaseOffset(new Vector3(0f, 2f, -10f), new Quaternion(0f, 1f, 0f, 0f), 0.5f)
+        == new Vector3(0f, 3f, 15f), true, "Restored chase position rotates the local preset and applies scroll zoom");
+    Expect(CameraSeparationMath.ChaseZoom(-1f, 0.25f) == -0.75f, true,
+        "A corrupted zoom cannot lower the expected distance below the configured minimum");
+    Expect(CameraSeparationMath.ChaseZoom(-0.5f, 0.25f) == -0.5f, true, "Legal close zoom is preserved");
+    Expect(CameraSeparationMath.TerrainDistance(1f, 1f) > 0f, true, "Terrain clearance cannot put the lens at the pivot");
+    Expect(CameraSeparationMath.TerrainDistance(1f, 0.1f) < 1f, true, "Grazing terrain stays between the pivot and its surface");
+    Expect(CameraSeparationMath.TerrainDistance(10f, 1f) == 9f, true, "Ordinary terrain clearance stays one meter");
+    var chaseSession = new ChaseSessionState();
+    Vector3 legacyOffset = new Vector3(0f, 0f, -20f);
+    Vector3 currentOffset = legacyOffset;
+    for (int cycle = 0; cycle < 4; cycle++)
+    {
+        int stalePrefix = chaseSession.Entry;
+        chaseSession.Advance(); // Leave chase for HUD.
+        chaseSession.Advance(); // Return before the old postfix can run.
+        legacyOffset = CameraGeometryMath.AdjustOffset(legacyOffset, Vector3.up, 0.25f, 0f);
+        if (chaseSession.CanApply(stalePrefix, stockRan: true))
+            currentOffset = CameraGeometryMath.AdjustOffset(currentOffset, Vector3.up, 0.25f, 0f);
+        if (chaseSession.CanApply(chaseSession.Entry, stockRan: false))
+            currentOffset = CameraGeometryMath.AdjustOffset(currentOffset, Vector3.up, 0.25f, 0f);
+    }
+    Expect(CameraSeparationMath.Collapsed(legacyOffset.magnitude, 20f), true,
+        "Reapplying chase distance to successive visual poses reproduces finite collapse");
+    Expect(currentOffset.magnitude == 20f, true, "Skipped updates and old postfixes cannot stack distance across HUD cycles");
+    Expect(chaseSession.CanApply(chaseSession.Entry, stockRan: true), true, "Current stock update can apply overlays");
+    Expect(chaseSession.CanApply(0, stockRan: true), false, "An unprepared prefix cannot apply overlays");
+    Expect(chaseSession.RecordRecovery(camera, 4, 0f), false, "The first recovery stays local");
+    chaseSession.Advance();
+    Expect(chaseSession.RecordRecovery(camera, 4, 2f), false, "Recovery history survives a view change");
+    chaseSession.Advance();
+    Expect(chaseSession.RecordRecovery(camera, 4, 5f), false, "Three recoveries are below the reset threshold");
+    Expect(chaseSession.RecordRecovery(camera, 4, 10f), true, "Four recoveries within ten seconds trigger a reset");
+    Expect(chaseSession.RecordRecovery(camera, 4, 11f), false, "Only one full reset per burst");
+    Expect(chaseSession.RecordRecovery(camera, 4, 15f), false, "A second burst can start");
+    Expect(chaseSession.RecordRecovery(camera, 4, 16f), false, "The new burst has three live samples");
+    Expect(chaseSession.RecordRecovery(camera, 5, 17f), false, "A new mission discards the previous burst");
+    Expect(chaseSession.RecordRecovery(camera, 5, 24f), false, "An expired recovery cannot contribute to the next burst");
+    Expect(chaseSession.RecordRecovery(camera, 5, 25f), false, "Three current recoveries stay below the threshold");
+    Expect(chaseSession.RecordRecovery(camera, 5, 28f), false, "Old samples outside ten seconds cannot trip the reset");
+
+    var scope = new CameraFrameScope();
+    int outerTransition = scope.Begin(20);
+    int nestedTransition = scope.Begin(20);
+    Expect(scope.End(nestedTransition), false, "Ending a nested transition does not close the outer one");
+    Expect(scope.End(nestedTransition), false, "A duplicate finalizer cannot close the outer scope");
+    Expect(scope.Active(20), true, "Chase entry must preserve a live same-frame parent transition");
+    Expect(scope.Active(21), false, "An interrupted transition cannot suppress recovery into the next frame");
+    int freshTransition = scope.Begin(21);
+    Expect(scope.End(outerTransition), false, "An abandoned token cannot close a later scope");
+    Expect(scope.End(freshTransition), true, "The real outer finalizer closes its scope");
+    var hudCycleGate = new HudCycleInputGate();
+    Expect(hudCycleGate.Switched(camera, 30), false, "The first HUD-cycle request is eligible");
+    hudCycleGate.Mark(camera, 30);
+    Expect(hudCycleGate.Switched(camera, 30), true, "A second request in the same frame is consumed");
+    Expect(hudCycleGate.Switched(camera, 31), false, "The next frame accepts a fresh cycle");
+    Expect(hudCycleGate.Switched(new object(), 30), false, "A different camera has no inherited cycle guard");
+
+    float stockDistance = CameraSeparationMath.OrbitDistance(20f, 10f);
+    Vector3 corruptedPreset = Vector3.back;
+    Vector3 corruptedAim = Vector3.zero;
+    Vector3 stockReference = CameraSeparationMath.ValidatePreset("Back", stockDistance, ref corruptedPreset, ref corruptedAim);
+    Expect(stockDistance == 34f && corruptedPreset == new Vector3(0f, 3.4f, -34f)
+        && stockReference == corruptedPreset && corruptedAim == Vector3.forward, true,
+        "A finite but tiny back preset is repaired using independent stock dimensions");
+    CameraSeparationMath.StockPreset("WingRootL", stockDistance, out var stockWing, out var stockWingAim);
+    Vector3 allowedWing = CameraSeparationMath.ValidatePreset("WingRootL", stockDistance, ref stockWing, ref stockWingAim);
+    Expect(allowedWing == stockWing && stockWing.magnitude < stockDistance * 0.2f, true,
+        "A legitimate stock wing-root preset is measured against its own close reference");
+    Vector3 inheritedScale = new Vector3(2f, 0.5f, 4f);
+    Expect(CameraPoseMath.UnitScale(Vector3.Scale(inheritedScale, CameraSeparationMath.InverseScale(inheritedScale))),
+        true, "Parent-scale compensation brings the new chase rig back to one");
+    Expect(CameraPoseMath.UnitScale(new Vector3(1f, float.NaN, 1f)), false, "Invalid scale requires repair");
+    Expect(CameraPoseMath.TryLookAxes(Vector3.zero, Vector3.up, out _, out _), false, "A zero viewing vector skips Unity look rotation");
+    Expect(CameraPoseMath.TryLookAxes(new Vector3(0f, float.NaN, 0f), Vector3.up, out _, out _), false,
+        "Invalid viewing vectors skip Unity look rotation");
+    Expect(CameraPoseMath.TryLookAxes(Vector3.up, Vector3.up, out var poleForward, out var poleUp), true,
+        "A parallel up vector gets an orthogonal fallback");
+    Expect(Vector3.Dot(poleForward, poleUp) == 0f && poleUp.sqrMagnitude > 0.99f, true, "Pole fallback supplies a usable basis");
+    Expect(CameraPoseMath.TryLookAxes(Vector3.forward, Vector3.zero, out _, out var replacementUp)
+        && replacementUp == Vector3.up, true, "Missing up uses a stable vertical reference");
+
     foreach (ZoomMode mode in Enum.GetValues<ZoomMode>())
     {
         var zoom = new ZoomInputState();
@@ -265,6 +371,62 @@ void RunTests()
     Vector3 invertedView = CameraGeometryMath.AdjustOffset(Vector3.back * 100f, Vector3.down, 1f, 5f);
     Near(invertedView.y, -5f, "Normal chase height respects aircraft up when inverted");
     Near(CameraGeometryMath.AdjustOffset(Vector3.back * 100f, Vector3.up, 1f, 0f).z, -100f, "Default geometry preserves the original boom");
+
+    Vector3 framingBoom = new Vector3(0f, 2f, -20f);
+    Expect(CameraGeometryMath.AdjustOffset(framingBoom, Vector3.right, Vector3.up, 1f, 0f, 0f, 0f, 0f) == framingBoom,
+        true, "New framing defaults preserve the boom exactly");
+    var yawBoom = CameraGeometryMath.AdjustOffset(Vector3.back * 20f, Vector3.right, Vector3.up, 1f, 0f, 0f, 90f, 0f);
+    Near(yawBoom.x, 20f, "Positive yaw moves a rear camera to the right");
+    Near(yawBoom.z, 0f, "A ninety degree yaw puts the camera beside the aircraft");
+    var pitchBoom = CameraGeometryMath.AdjustOffset(Vector3.back * 20f, Vector3.right, Vector3.up, 1f, 0f, 30f, 0f, 0f);
+    Near(pitchBoom.magnitude, 20f, "Orbit pitch preserves the boom length");
+    Expect(pitchBoom.y > 0f, true, "Positive orbit pitch raises the camera");
+    var shoulder = CameraGeometryMath.AdjustOffset(framingBoom, Vector3.right, Vector3.up, 1f, 0f, 0f, 0f, 3f);
+    Near(Vector3.Dot(shoulder - framingBoom, Vector3.forward), 0f, "Side slide is perpendicular to the forward axis");
+    Near(shoulder.x, 3f, "Positive shoulder slide uses the right axis");
+    var ordered = CameraGeometryMath.AdjustOffset(Vector3.back * 10f, Vector3.right, Vector3.up,
+        2f, 5f, 0f, 90f, 3f);
+    Near(ordered.x, 23f, "Side offset follows distance scaling and orbit rotation");
+    Near(ordered.y, 5f, "Height is added before yaw");
+    foreach (var offset in new[] { yawBoom, pitchBoom, shoulder, ordered })
+    {
+        Expect(CameraSeparationMath.Collapsed(offset.magnitude, offset.magnitude), false,
+            "Configured orbit and shoulder geometry is not a collapse");
+        Expect(CameraSeparationMath.Collapsed(0f, offset.magnitude), true,
+            "An offset collapsed to the pivot remains detectable");
+    }
+    Near(CameraSeparationMath.GeometryDistance(Vector3.back * 20f, Vector3.right, Vector3.up,
+        1f, 0f, 0f, 90f, 15f), 35f, "Collapse reference includes orbit and shoulder offset in order");
+    Near(CameraSeparationMath.GeometryDistance(framingBoom, Vector3.right, Vector3.up,
+        1f, 0f, 0f, 0f, 0f), framingBoom.magnitude, "Default collapse reference is unchanged");
+
+    Vector2 rearAngles = ChaseDiagnosticMath.BoomAngles(Vector3.back * 20f, Vector3.right, Vector3.up);
+    Near(rearAngles.x, 0f, "Diagnostic yaw is zero directly behind the aircraft");
+    Near(rearAngles.y, 0f, "Diagnostic pitch is zero at aircraft height");
+    var nativeDiagnosticBoom = new Vector3(0f, 2f, -20f);
+    Vector2 nativeAngles = ChaseDiagnosticMath.BoomAngles(nativeDiagnosticBoom, Vector3.right, Vector3.up);
+    foreach (float requestedYaw in new[] { -45f, 0f, 20f, 45f, 90f })
+    {
+        Vector3 rotated = CameraGeometryMath.RotateBoom(nativeDiagnosticBoom, Vector3.right, Vector3.up, 0f, requestedYaw);
+        Vector2 measured = ChaseDiagnosticMath.BoomAngles(rotated, Vector3.right, Vector3.up);
+        Near(measured.x, requestedYaw, "Diagnostic yaw measures the rotated position");
+        Near(measured.y, nativeAngles.y, "Diagnostic pitch remains the native elevation for pure yaw");
+    }
+    var pitchedBoom = CameraGeometryMath.RotateBoom(nativeDiagnosticBoom, Vector3.right, Vector3.up, 30f, 0f);
+    Near(ChaseDiagnosticMath.BoomAngles(pitchedBoom, Vector3.right, Vector3.up).y - nativeAngles.y, 30f,
+        "Diagnostic pitch measures a thirty-degree change from the native boom");
+    Vector2 bankedAngles = ChaseDiagnosticMath.BoomAngles(new Vector3(-2f, 0f, -20f), Vector3.up, Vector3.left);
+    Near(bankedAngles.y, nativeAngles.y, "Normal chase diagnostic pitch follows aircraft up through a roll");
+    Near(ChaseDiagnosticMath.AimOff(Vector3.forward, Vector3.forward * 10f), 0f,
+        "Camera aimed at the pivot reports zero aim offset");
+    Near(ChaseDiagnosticMath.AimOff(Vector3.right, Vector3.forward), 90f,
+        "Perpendicular aim reports ninety degrees");
+    Near(ChaseDiagnosticMath.AimOff(Vector3.back, Vector3.forward), 180f,
+        "Looking away from the pivot reports one hundred eighty degrees");
+    Near(ChaseDiagnosticMath.BoomAngles(Vector3.zero, Vector3.right, Vector3.up).sqrMagnitude, 0f,
+        "Missing boom direction yields finite diagnostic values");
+    Near(ChaseDiagnosticMath.AimOff(Vector3.forward, Vector3.zero), 0f,
+        "A collapsed boom yields a finite aim diagnostic");
 
     var motion = new CameraMotionState();
     motion.Advance(200f, 0f, false, 1f, false, 1f, 8f, 0f, 0.1f);

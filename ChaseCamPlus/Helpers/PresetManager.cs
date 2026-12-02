@@ -104,7 +104,11 @@ internal static class PresetManager
         Plugin.LookAtTargetInChase.Value = true;
         Plugin.TargetReturnSeconds.Value = 0.45f;
         Plugin.CameraDistanceScale.Value = p.Distance;
-        Plugin.CameraHeightOffset.Value = 0f;
+        Plugin.CameraHeightOffset.Value = p.Height;
+        Plugin.CameraOrbitPitch.Value = 0f;
+        Plugin.CameraOrbitYaw.Value = 0f;
+        Plugin.CameraSideOffset.Value = 0f;
+        Plugin.CameraTilt.Value = 0f;
         Plugin.MinimumZoomFraction.Value = 0.25f;
         Plugin.SpeedMotionEnabled.Value = p.SpeedMotion;
         Plugin.SpeedMotionStrength.Value = 0.5f;

@@ -278,7 +278,7 @@ internal static class WeaponCamera
         Vector3 up = Vector3.ProjectOnPlane(Vector3.up, direction.normalized);
         if (up.sqrMagnitude < 0.001f) up = Vector3.ProjectOnPlane(previous * Vector3.up, direction.normalized);
         if (up.sqrMagnitude < 0.001f) up = Vector3.ProjectOnPlane(Vector3.forward, direction.normalized);
-        return Quaternion.LookRotation(direction, up);
+        return CameraPoseMath.LookRotationOr(direction, up, Quaternion.identity);
     }
 
     private static Vector3 ClearTerrain(Vector3 point, Vector3 position) =>
@@ -447,10 +447,15 @@ internal static class WeaponCamera
 
     internal static void Cancel()
     {
-        WeaponCameraAudio.Restore();
-        RestoreVisual(); RestoreHud();
+        try { WeaponCameraAudio.Restore(); }
+        catch (Exception ex) { CameraHookGuard.Report("restore weapon camera audio", ex); }
+        try { RestoreVisual(); }
+        catch (Exception ex) { CameraHookGuard.Report("restore weapon camera visuals", ex); }
+        try { RestoreHud(); }
+        catch (Exception ex) { CameraHookGuard.Report("restore weapon camera HUD", ex); }
         State.Cancel(_held); _prepared = false; _tracked = null; _killView = false;
         _impactPending = false; _ended = false; _startPending = false; _posePhase = WeaponViewPhase.Off;
+        _rendering = false; _renderDepth = 0;
         Follow.Reset();
         ImpactTarget.Reset(); _impactFollowing = false;
     }

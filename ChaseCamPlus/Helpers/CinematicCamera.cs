@@ -147,6 +147,11 @@ internal static class CinematicCamera
         _style = Plugin.LevelHorizonStyle.Value;
         _hasLevelPose = _styleChanging = false;
         _styleBlend = 0f;
+        _anchor = _lastVelocity = _course = _offset = _lastLevelOffset = _styleFromOffset = Vector3.zero;
+        _lastRight = Vector3.right;
+        _rollReference = Vector3.up;
+        _rotation = _lastLevelRotation = _styleFromRotation = Quaternion.identity;
+        _cruiseSpeed = 0f;
         OrbitCamera.Reset();
     }
 
@@ -361,7 +366,7 @@ internal static class CinematicCamera
         right.Normalize();
         _lastRight = right;
 
-        return Quaternion.LookRotation(_anchor, Vector3.Cross(_anchor, right));
+        return CameraPoseMath.LookRotationOr(_anchor, Vector3.Cross(_anchor, right), _rotation);
     }
 
     /// <summary>
@@ -499,7 +504,7 @@ internal static class CinematicCamera
             ? _rotation * Vector3.up
             : Vector3.up;
 
-        Quaternion target = Quaternion.LookRotation(_anchor, up)
+        Quaternion target = CameraPoseMath.LookRotationOr(_anchor, up, _rotation)
                             * Quaternion.Euler(-framingPitch, 0f, 0f);
 
         _rotation = _settled
@@ -573,7 +578,7 @@ internal static class CinematicCamera
         // Keeping the current up vector rather than the world's: the guard is about where the
         // aircraft sits in frame, and it has no business levelling a horizon the aim has already
         // decided about.
-        Quaternion straight = Quaternion.LookRotation(toAircraft, _rotation * Vector3.up);
+        Quaternion straight = CameraPoseMath.LookRotationOr(toAircraft, _rotation * Vector3.up, _rotation);
         _rotation = Quaternion.Slerp(_rotation, straight, (off - limit) / off);
     }
 

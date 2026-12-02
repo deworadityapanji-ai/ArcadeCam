@@ -9,6 +9,8 @@
   <ItemGroup>
     <Compile Include="../TestProgram.cs" Link="TestProgram.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/CameraRigRecoveryGate.cs" Link="CameraRigRecoveryGate.cs" />
+    <Compile Include="../../ChaseCamPlus/Helpers/CameraSeparationMath.cs" Link="CameraSeparationMath.cs" />
+    <Compile Include="../../ChaseCamPlus/Helpers/ChaseSessionState.cs" Link="ChaseSessionState.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/FreeLookInputState.cs" Link="FreeLookInputState.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/ZoomInputState.cs" Link="ZoomInputState.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/TargetLookBlend.cs" Link="TargetLookBlend.cs" />
@@ -20,6 +22,7 @@
     </Reference>
     <Compile Include="../../ChaseCamPlus/Helpers/CenteringBehavior.cs" Link="CenteringBehavior.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/CameraGeometryMath.cs" Link="CameraGeometryMath.cs" />
+    <Compile Include="../../ChaseCamPlus/Helpers/ChaseDiagnosticMath.cs" Link="ChaseDiagnosticMath.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/CameraMotionState.cs" Link="CameraMotionState.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/DynamicCameraState.cs" Link="DynamicCameraState.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/KillCamScore.cs" Link="KillCamScore.cs" />

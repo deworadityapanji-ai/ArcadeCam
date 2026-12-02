@@ -339,4 +339,16 @@ internal static class KillCam
         End(null);
         BindOwner(null);
     }
+
+    internal static void ResetCameraSession()
+    {
+        try { End(null); }
+        finally
+        {
+            _active = _cut = false;
+            _victim = null;
+            _victimRb = null;
+            ReleaseTime();
+        }
+    }
 }

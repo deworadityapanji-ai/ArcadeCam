@@ -42,6 +42,7 @@ public static ConfigEntry<float> CenteringDelay;
 public static ConfigEntry<float> CenteringDeadzone;
 public static ConfigEntry<float> CameraDistanceScale;
 public static ConfigEntry<float> CameraHeightOffset;
+public static ConfigEntry<float> CameraOrbitPitch, CameraOrbitYaw, CameraSideOffset, CameraTilt;
 public static ConfigEntry<float> MinimumZoomFraction;
 public static ConfigEntry<bool> LookAtTargetInChase;
 public static ConfigEntry<bool> ToggleFreeLook;

@@ -9,6 +9,12 @@ internal sealed class ZoomInputState
     private bool _uiWasOpen;
     private ZoomMode _mode;
 
+    internal void Reset()
+    {
+        _active = _waitForRelease = _uiWasOpen = false;
+        _mode = default;
+    }
+
     internal bool Read(bool allowed, bool held, bool pressed, ZoomMode mode,
         bool uiOpen = false, bool mouseOverUi = false)
     {

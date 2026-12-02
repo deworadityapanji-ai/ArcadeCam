@@ -15,6 +15,8 @@ internal static class ChaseViewReturn
     internal static void Reset()
     {
         Blend.Reset(); _camera = null; _unit = null; _remembered = false;
+        _lastOffset = _startOffset = Vector3.zero;
+        _lastRotation = _startRotation = Quaternion.identity;
     }
 
     internal static void Begin(CameraStateManager cam)
@@ -35,6 +37,7 @@ internal static class ChaseViewReturn
             float t = Blend.Advance(Time.deltaTime);
             Vector3 pivot = cam.cameraPivot.position;
             cam.transform.position = pivot + Vector3.Slerp(_startOffset, cam.transform.position - pivot, t);
+            CameraSeparation.Mark(cam, "chase view return");
             cam.transform.rotation = Quaternion.Slerp(_startRotation, cam.transform.rotation, t);
             CameraTerrainAvoidance.Apply(cam, pivot);
         }

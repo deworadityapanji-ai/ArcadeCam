@@ -11,7 +11,7 @@ internal static class CameraRigRecovery
     private static readonly HashSet<string> Reported = new();
     private static readonly CameraRigRecoveryGate Gate = new();
     private static bool _recovering;
-    private static int _transitionDepth;
+    private static readonly CameraFrameScope Transitions = new();
     private static string _updateFault;
     private static CameraStateManager _faultCamera;
     private static CameraBaseState _faultState;
@@ -33,13 +33,27 @@ internal static class CameraRigRecovery
     internal static bool HasFlightPose(CameraStateManager cam) =>
         HasPose(cam.cameraPivot) && HasPose(cam.transform);
 
-    internal static void BeginTransition() => _transitionDepth++;
+    internal static int BeginTransition() => Transitions.Begin(Time.frameCount);
 
-    internal static void EndTransition(CameraStateManager cam)
+    internal static void EndTransition(CameraStateManager cam, int token)
     {
-        _transitionDepth--;
+        Transitions.End(token);
         if (!ReferenceEquals(cam, null) && cam != null && cam == SceneSingleton<CameraStateManager>.i)
+        {
             Gate.ObserveContext(cam, cam.currentState, cam.followingUnit);
+            CameraSeparation.EndTransition(cam);
+        }
+    }
+
+    internal static void ResetChaseSession(CameraStateManager cam)
+    {
+        Transitions.Active(Time.frameCount);
+        Gate.ObserveContext(cam, cam.currentState, cam.followingUnit);
+        Gate.ResetPending();
+        _faultCamera = null;
+        _faultState = null;
+        _faultUnit = null;
+        _updateFault = null;
     }
 
     internal static void NoteUpdateFault(CameraStateManager cam, string reason)
@@ -50,9 +64,12 @@ internal static class CameraRigRecovery
         _updateFault = reason;
     }
 
-    private static bool RecoveryAllowed() => Plugin.IsActive && !_recovering && _transitionDepth == 0
+    private static bool RecoveryAllowed() => Plugin.IsActive && !_recovering && !Transitions.Active(Time.frameCount)
         && GameManager.gameState != GameState.Uninitialized && GameManager.gameState != GameState.Menu
         && GameManager.gameState != GameState.ServerWaiting && !CursorManager.GetFlag(CursorFlags.Loading);
+
+    internal static bool SeparationAllowed() => RecoveryAllowed() && !KillCam.Active && !WeaponCamera.IsDisplaying
+        && !GameplayUI.GameIsPaused && (GameManager.gameState == GameState.SinglePlayer || GameManager.gameState == GameState.Multiplayer);
 
     internal static void Check(CameraStateManager cam, bool afterUpdate = false)
     {
@@ -83,6 +100,13 @@ internal static class CameraRigRecovery
             // chance to finish assigning its unit and rig.
             if (!afterUpdate && hardProblem == null) return;
             string reason = hardProblem ?? StructuralProblem(cam) ?? updateFault;
+            if (reason == null)
+            {
+                string separation = CameraSeparation.Problem(cam, out float actual, out float expected);
+                if (Gate.Allow(now, true, separation, false, CameraSeparationMath.DebounceSeconds))
+                    CameraSeparation.Restore(cam, separation, actual, expected);
+                return;
+            }
             if (Gate.Allow(now, true, reason, hardProblem != null)) Recover(cam, reason);
         }
         catch (Exception ex) { CameraHookGuard.Report("validate camera rig", ex); }

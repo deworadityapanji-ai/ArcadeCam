@@ -12,6 +12,8 @@ internal sealed class CameraRigRecoveryGate
     internal static bool LostTrackingCockpit(bool trackingView, bool livingAircraft, bool cockpitMissing) =>
         trackingView && livingAircraft && cockpitMissing;
 
+    internal void ResetPending() => _suspect = null;
+
     internal void ObserveContext(object? camera, object? state, object? unit)
     {
         if (ReferenceEquals(camera, _camera) && ReferenceEquals(state, _state) && ReferenceEquals(unit, _unit)) return;
@@ -21,7 +23,7 @@ internal sealed class CameraRigRecoveryGate
         _suspect = null;
     }
 
-    internal bool Allow(float now, bool active, string? reason, bool hardInvalid)
+    internal bool Allow(float now, bool active, string? reason, bool hardInvalid, float debounceSeconds = 0.5f)
     {
         if (!active || reason == null)
         {
@@ -35,7 +37,7 @@ internal sealed class CameraRigRecoveryGate
             _suspectSince = now;
         }
 
-        if (now < _nextRecovery || (!hardInvalid && now - _suspectSince < 0.5f)) return false;
+        if (now < _nextRecovery || (!hardInvalid && now - _suspectSince < debounceSeconds)) return false;
         _suspect = null;
         _nextRecovery = now + 1f;
         return true;

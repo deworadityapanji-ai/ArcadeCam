@@ -23,6 +23,7 @@ public class CameraChaseStatePatches
     private static CameraStateManager _lookCamera;
     private static Unit _lookUnit;
     private static Vector3 _lastLookDirection, _lastDesiredDirection;
+    private static readonly ChaseSessionState Session = new();
 
     internal static void PreserveLookForHorizonChange()
     {
@@ -44,6 +45,7 @@ public class CameraChaseStatePatches
 
     internal static void ResetOrbit()
     {
+        Session.Advance();
         _desiredPan = 0f;
         _desiredTilt = 0f;
         _pan = 0f;
@@ -55,6 +57,7 @@ public class CameraChaseStatePatches
         _rebaseLook = false;
         _hasLookDirections = false;
         _lookCamera = null; _lookUnit = null;
+        _lastLookDirection = _lastDesiredDirection = Vector3.zero;
         CenteringInput.Reset();
         ChaseViewReturn.Reset();
         ChaseCameraGeometry.Reset();
@@ -66,19 +69,106 @@ public class CameraChaseStatePatches
         ChaseTargetLook.Reset();
     }
 
+    internal static void ResetSession(CameraStateManager cam)
+    {
+        CameraHookGuard.Run("restore weapon camera entering chase", WeaponCamera.Cancel);
+        CameraHookGuard.Run("clear kill camera entering chase", KillCam.ResetCameraSession);
+        CameraHookGuard.Run("clear zoom entering chase", PlayerZoom.Dispose);
+        CameraHookGuard.Run("release HUD render entering chase", HudViewVisibility.RestoreInterruptedRender);
+        ResetOrbit();
+        CameraRigRecovery.ResetChaseSession(cam);
+        HudViewNativeCycle.ResetExpired();
+        CameraSeparation.ResetPose();
+        CinematicCamera.SetEnabled(Plugin.LevelHorizonByDefault.Value);
+        CinematicCamera.Reset();
+        CameraHookGuard.Run("restart chase free look", ChaseFreeLook.EnterChase);
+    }
+
+    internal static bool RecordSeparationRecovery(CameraStateManager cam) =>
+        Session.RecordRecovery(cam, cam.gameObject.scene.handle, Time.unscaledTime);
+
+    internal static bool RepairRig(CameraStateManager cam)
+    {
+        if (!CameraSeparation.HealthyAircraft(cam)) return false;
+        Transform parent = cam.followingUnit.transform;
+        Transform camera = cam.transform;
+        if (cam.cameraPivot == null) cam.cameraPivot = new GameObject("cameraPivot").transform;
+        Transform pivot = cam.cameraPivot;
+        bool repair = camera.parent != pivot || pivot.parent != parent || !CameraRigRecovery.HasFlightPose(cam);
+        if (pivot.parent != parent) pivot.SetParent(parent, false);
+        if (repair)
+        {
+            pivot.localPosition = Vector3.zero;
+            pivot.localRotation = Quaternion.identity;
+            if (camera.parent != pivot) camera.SetParent(pivot, false);
+            camera.localPosition = Vector3.zero;
+            camera.localRotation = Quaternion.identity;
+        }
+        if (repair || !CameraPoseMath.UnitScale(pivot.lossyScale))
+            pivot.localScale = CameraSeparationMath.InverseScale(parent.lossyScale);
+        if (repair || !CameraPoseMath.UnitScale(camera.lossyScale))
+            camera.localScale = CameraSeparationMath.InverseScale(pivot.lossyScale);
+
+        // Stock chase entry only assigns followingRB for a detached cockpit.
+        if (cam.followingUnit.rb != null) cam.followingRB = cam.followingUnit.rb;
+        return repair;
+    }
+
+    // Native preset input can replace both vectors during UpdateState.
+    [HarmonyPatch(typeof(CameraChaseState), nameof(CameraChaseState.CheckInput))]
+    static class CheckInput
+    {
+        static void Postfix(CameraStateManager cam, float ___orbitDist, ref Vector3 ___posVector,
+            ref Vector3 ___targetVector, ref float ___viewDistAdjust)
+        {
+            try
+            {
+                if (cam.currentState == cam.chaseState && CameraSeparation.HealthyAircraft(cam))
+                {
+                    StockChasePreset.Validate(cam, ___orbitDist, ref ___posVector, ref ___targetVector);
+                    ___viewDistAdjust = CameraSeparationMath.ChaseZoom(___viewDistAdjust, Plugin.MinimumZoomFraction.Value);
+                }
+            }
+            catch (Exception ex) { CameraHookGuard.Report("validate chase preset", ex); }
+        }
+    }
+
     /// <summary>Start every chase session from the default angle.</summary>
     [HarmonyPatch(typeof(CameraChaseState), nameof(CameraChaseState.EnterState))]
     static class EnterState
     {
-        static void Postfix(CameraStateManager cam)
+        static void Prefix(CameraStateManager cam)
         {
             try
             {
                 if (cam == null || cam.currentState != cam.chaseState) return;
-                ResetOrbit();
-                ChaseFreeLook.EnterChase();
-                CinematicCamera.SetEnabled(Plugin.LevelHorizonByDefault.Value);
-                CinematicCamera.Reset();
+                ResetSession(cam);
+                if (CameraSeparation.HealthyAircraft(cam) && cam.cameraPivot == null)
+                    cam.cameraPivot = new GameObject("cameraPivot").transform;
+            }
+            catch (Exception ex) { CameraHookGuard.Report("prepare chase rig", ex); }
+        }
+
+        static void Postfix(CameraStateManager cam, float ___orbitDist, float ___viewDistAdjust,
+            ref Vector3 ___posVector, ref Vector3 ___targetVector)
+        {
+            try
+            {
+                if (cam == null || cam.currentState != cam.chaseState) return;
+                if (!CameraSeparation.HealthyAircraft(cam) || cam.cameraPivot == null) return;
+                RepairRig(cam);
+                StockChasePreset.Validate(cam, ___orbitDist, ref ___posVector, ref ___targetVector);
+                // HUD exit leaves camera and pivot together. Chase moves the
+                // pivot to the airframe origin before placing the camera.
+                Vector3 pivot = cam.cameraPivot.position;
+                Transform aircraft = cam.followingUnit.transform;
+                Vector3 offset = CameraSeparationMath.ChaseOffset(___posVector, aircraft.rotation, ___viewDistAdjust);
+                if (CameraSeparationMath.Collapsed(Vector3.Distance(cam.transform.position, pivot), offset.magnitude)
+                    && !CameraTerrainAvoidance.Obstructed(cam, pivot, offset))
+                {
+                    Quaternion rotation = CameraPoseMath.LookRotationOr(aircraft.rotation * ___targetVector, aircraft.up, cam.transform.rotation);
+                    cam.transform.SetPositionAndRotation(pivot + offset, rotation);
+                }
             }
             catch (Exception ex) { CameraHookGuard.Report("enter chase enhancements", ex); }
         }
@@ -115,8 +205,9 @@ public class CameraChaseStatePatches
     static class UpdateState
     {
         // The stock update checks the rigidbody but can still dereference a missing unit.
-        static bool Prefix(CameraStateManager cam)
+        static bool Prefix(CameraStateManager cam, out int __state)
         {
+            __state = 0;
             if (cam == null || cam.followingUnit == null || cam.currentState != cam.chaseState) return false;
             try
             {
@@ -126,26 +217,48 @@ public class CameraChaseStatePatches
                     ChaseViewReturn.Begin(cam);
                 ChaseTargetLook.RestoreBasePose(cam);
                 ChaseCameraGeometry.Restore(cam);
+                if (cam.followingRB == null && CameraSeparation.HealthyAircraft(cam) && cam.followingUnit.rb != null)
+                    cam.followingRB = cam.followingUnit.rb;
                 if (!CameraRigRecovery.HasFlightPose(cam))
                 {
                     CameraRigRecovery.Check(cam);
-                    return cam.currentState == cam.chaseState && CameraRigRecovery.HasFlightPose(cam);
+                    if (cam.currentState != cam.chaseState) return false;
+                    if (!CameraRigRecovery.HasFlightPose(cam) && CameraRigRecovery.SeparationAllowed()
+                        && CameraSeparation.HealthyAircraft(cam))
+                        RepairRig(cam);
+                    if (!CameraRigRecovery.HasFlightPose(cam)) return false;
                 }
+                __state = Session.Entry;
             }
             catch (Exception ex) { CameraHookGuard.Report("prepare chase update", ex); }
             return true;
         }
 
-        static void Postfix(CameraStateManager cam, float ___viewDistAdjust,
-            Vector3 ___posVector, Vector3 ___targetVector, Quaternion ___cameraCustomRotation,
-            ref Quaternion ___cameraRotationPrev)
+        static void Postfix(CameraStateManager cam, float ___viewDistAdjust, float ___orbitDist,
+            ref Vector3 ___posVector, ref Vector3 ___targetVector, Quaternion ___cameraCustomRotation,
+            ref Quaternion ___cameraRotationPrev, RaycastHit ___hit, int __state, bool __runOriginal)
         {
             try
             {
                 if (cam == null || cam.currentState != cam.chaseState || cam.followingUnit == null
                     || CameraRigRecovery.IsEjecting(cam.followingUnit) || CameraRigRecovery.MissingCockpit(cam.followingUnit)
                     || !CameraRigRecovery.HasFlightPose(cam)) return;
-                ApplyChase(cam, ___viewDistAdjust, ___posVector, ___targetVector, ___cameraCustomRotation, ref ___cameraRotationPrev);
+                Vector3 reference = StockChasePreset.Validate(cam, ___orbitDist, ref ___posVector, ref ___targetVector);
+                Transform aircraft = cam.followingUnit.transform;
+                float zoom = CameraSeparationMath.ChaseZoom(___viewDistAdjust, Plugin.MinimumZoomFraction.Value);
+                Vector3 expected = CameraSeparationMath.ChaseOffset(reference, aircraft.rotation, zoom);
+                Vector3 offset = CameraSeparationMath.ChaseOffset(___posVector, aircraft.rotation, zoom);
+                Quaternion rotation = CameraPoseMath.LookRotationOr(aircraft.rotation * ___targetVector,
+                    aircraft.up, cam.transform.rotation) * ___cameraCustomRotation;
+                bool canApply = Session.CanApply(__state, __runOriginal && cam.followingRB != null);
+                string source = canApply ? "stock chase update"
+                    : !__runOriginal ? "stock chase update suppressed"
+                    : cam.followingRB == null ? "stock chase missing rigidbody"
+                    : __state == 0 ? "chase prefix did not finish" : "chase session changed during update";
+                CameraSeparation.Begin(cam, offset, rotation, source,
+                    canApply ? ___hit : default, expected, allowChaseTransitions: !canApply);
+                if (!canApply) return;
+                ApplyChase(cam, zoom, ___targetVector, offset, rotation, ref ___cameraRotationPrev);
             }
             catch (Exception ex)
             {
@@ -159,8 +272,8 @@ public class CameraChaseStatePatches
             }
         }
 
-        private static void ApplyChase(CameraStateManager cam, float ___viewDistAdjust,
-            Vector3 ___posVector, Vector3 ___targetVector, Quaternion ___cameraCustomRotation,
+        private static void ApplyChase(CameraStateManager cam, float zoom, Vector3 ___targetVector,
+            Vector3 stockOffset, Quaternion stockRotation,
             ref Quaternion ___cameraRotationPrev)
         {
             // Frame-rate independent replacement for the game's pivot rotation smoothing.
@@ -206,20 +319,11 @@ public class CameraChaseStatePatches
                 _desiredPan = _pan = 0f;
                 _desiredTilt = _tilt = 0f;
                 _wasFreeLookActive = false;
-                Transform aircraft = cam.followingUnit.transform;
-                Vector3 presetPosition = ___posVector;
-                Vector3 presetDirection = ___targetVector;
-                Vector3 presetOffset = aircraft.right * presetPosition.x
-                                       + aircraft.up * presetPosition.y
-                                       + aircraft.forward * presetPosition.z;
-                cam.transform.position = cam.cameraPivot.position + presetOffset * (1f + ___viewDistAdjust);
-                Vector3 presetForward = aircraft.right * presetDirection.x
-                                        + aircraft.up * presetDirection.y
-                                        + aircraft.forward * presetDirection.z;
-                if (presetForward.sqrMagnitude > 0.0001f)
-                    cam.transform.rotation = Quaternion.LookRotation(presetForward, aircraft.up) * ___cameraCustomRotation;
-                KeepOutOfTerrain(cam, cam.cameraPivot.position);
+                cam.transform.SetPositionAndRotation(cam.cameraPivot.position + stockOffset, stockRotation);
+                CameraSeparation.Mark(cam, "chase recenter");
+                // Keep the uncollided preset as the next stock frame's input.
                 ChaseCameraGeometry.Capture(cam);
+                KeepOutOfTerrain(cam, cam.cameraPivot.position);
                 CinematicCamera.Recenter();
                 // An explicit Center press suppresses a held target button until release.
                 if (!_recenterRequested && !targetEnded)
@@ -231,18 +335,23 @@ public class CameraChaseStatePatches
             }
             _wasLookingAtTarget = lookingAtTarget;
 
-            if (CinematicCamera.Apply(cam, ___viewDistAdjust))
+            if (CinematicCamera.Apply(cam, zoom))
+            {
+                CameraSeparation.Mark(cam, "cinematic / level orbit");
                 KeepOutOfTerrain(cam, cam.cameraPivot.position);
+            }
 
             ChaseCameraGeometry.Apply(cam);
             ChaseCameraMotion.Apply(cam, movingLook || Mathf.Abs(_pan) > 1f || Mathf.Abs(_tilt) > 1f,
                 lookingAtTarget || ChaseTargetLook.IsTransitioning || ChaseViewReturn.IsActive);
+            CameraSeparation.Mark(cam, "chase motion");
             // Leans the camera into manoeuvres. Free look keeps it: the orbit below swings the
             // already-moved camera, so a held look angle still feels the aircraft's motion. Target
             // look and the return from it re-aim the camera, so those pause it. With WT Mouse Aim,
             // WT's aim view keeps this offset because it preserves the camera's relative framing.
             DynamicChaseCamera.Apply(cam,
                 lookingAtTarget || ChaseTargetLook.IsTransitioning || ChaseViewReturn.IsActive);
+            CameraSeparation.Mark(cam, "dynamic chase");
             MouseAimView.Apply(cam);
             Vector3 referenceUp = wtMouseAim ? MouseAimView.ReferenceUp : CinematicCamera.OrbitReferenceUp(cam);
             Vector3 orbitUp = FreeLookAngles.YawAxis(cam.transform.forward, cam.transform.up, referenceUp);
@@ -318,7 +427,7 @@ public class CameraChaseStatePatches
             {
                 // Build an upright orbit frame before pitching. The limit includes the
                 // native camera elevation, so a raised/tilted rig cannot cross a pole.
-                Quaternion basis = Quaternion.LookRotation(cam.transform.forward, orbitUp);
+                Quaternion basis = CameraPoseMath.LookRotationOr(cam.transform.forward, orbitUp, cam.transform.rotation);
                 Quaternion orbit = Quaternion.AngleAxis(orbitLook.x, orbitUp)
                                    * Quaternion.AngleAxis(orbitLook.y, basis * Vector3.right);
                 Vector3 position = pivot + orbit * offset;
@@ -326,6 +435,7 @@ public class CameraChaseStatePatches
                 if (CameraPoseMath.Finite(position) && CameraPoseMath.ValidRotation(rotation))
                 {
                     cam.transform.SetPositionAndRotation(position, rotation);
+                    CameraSeparation.Mark(cam, "chase free look / head tracking");
                     KeepOutOfTerrain(cam, pivot);
                 }
             }
@@ -340,6 +450,7 @@ public class CameraChaseStatePatches
             _lookCamera = cam; _lookUnit = cam.followingUnit; _hasLookDirections = true;
             ChaseTargetLook.Apply(cam, lookingAtTarget, targetPosition);
             ChaseViewReturn.Apply(cam);
+            ChaseCameraGeometry.ApplyFinalTilt(cam);
         }
         /// <summary>
         /// Orbiting can swing the camera through the ground. This repeats the collision pull-in the

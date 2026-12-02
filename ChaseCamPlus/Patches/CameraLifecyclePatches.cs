@@ -17,17 +17,13 @@ internal static class CameraRigTransitionScope
     }
 
     [HarmonyPriority(Priority.First)]
-    static void Prefix(out bool __state)
-    {
-        CameraRigRecovery.BeginTransition();
-        __state = true;
-    }
+    static void Prefix(out int? __state) => __state = CameraRigRecovery.BeginTransition();
 
-    static Exception Finalizer(CameraStateManager __instance, bool __state, Exception __exception)
+    static Exception Finalizer(CameraStateManager __instance, int? __state, Exception __exception)
     {
-        if (__state)
+        if (__state is int frame)
         {
-            try { CameraRigRecovery.EndTransition(__instance); }
+            try { CameraRigRecovery.EndTransition(__instance, frame); }
             catch (Exception ex) { CameraHookGuard.Report("finish camera rig transition", ex); }
         }
         return __exception;
@@ -118,6 +114,24 @@ internal static class CameraTrackingUpdateRecovery
             CameraHookGuard.Report("recover tracking camera update", ex);
             return __exception;
         }
+    }
+}
+
+[HarmonyPatch(typeof(CameraOrbitState), nameof(CameraOrbitState.UpdateState))]
+internal static class CameraOrbitSeparation
+{
+    static void Postfix(CameraStateManager cam, float ___viewDistAdjust, float ___lookAtTargetLerp, RaycastHit ___hit)
+    {
+        try
+        {
+            if (!CameraSeparation.HealthyAircraft(cam) || cam.currentState != cam.orbitState
+                || cam.cameraPivot == null || (___lookAtTargetLerp > 0f && ___lookAtTargetLerp < 1f)) return;
+            float distance = OrbitCourse.Distance(cam.followingUnit.maxRadius, ___viewDistAdjust);
+            Vector3 offset = -cam.cameraPivot.forward * distance;
+            Quaternion rotation = CameraPoseMath.LookRotationOr(-offset, Vector3.up, cam.transform.rotation);
+            CameraSeparation.Begin(cam, offset, rotation, "stock orbit update", ___hit);
+        }
+        catch (Exception ex) { CameraHookGuard.Report("observe stock orbit distance", ex); }
     }
 }
 

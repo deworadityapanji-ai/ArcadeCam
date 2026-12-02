@@ -35,9 +35,13 @@ void RunTests()
         var key = (KeyCode)((int)KeyCode.Keypad0 + digit);
         Check(!ChasePresetInput.Read(key, true, true), "A weapon-camera press wins over each hardcoded numbered view, including Numpad 7");
         Check(ChasePresetInput.Read(key, true, false), "Unclaimed number-pad shortcuts retain normal native behavior");
+        Check(!ChasePresetInput.Read(key, true, false, false), "Disabled numbered views ignore a physical numpad press");
+        Check(!ChasePresetInput.Read(key, true, true, false), "Disabled numbered views still yield to weapon camera");
         Check(!ChasePresetInput.Read(key, false, true), "Holding before launch cannot synthesize a new number-pad press");
     }
     Check(ChasePresetInput.Read(KeyCode.H, true, true), "The editor H shortcut remains available");
+    Check(ChasePresetInput.Read(KeyCode.H, true, false, false), "Disabling numpad views preserves the editor H shortcut");
+    Check(ChasePresetInput.Read(KeyCode.KeypadEnter, true, false, false), "Disabling numpad views preserves other numpad keys");
     Check(ChasePresetInput.Read(KeyCode.KeypadEnter, true, true), "Non-preset keys remain unchanged");
     Check(!ChasePresetInput.Read(KeyCode.H, false, false), "No physical press never produces a shortcut");
     var native = AccessTools.Method(typeof(CameraChaseState), nameof(CameraChaseState.CheckInput));
@@ -92,6 +96,42 @@ void RunTests()
         AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "..",
         "ChaseCamPlus", "bin", "Debug", "net472", "ArcadeCam.dll"));
     var pluginAssembly = Assembly.LoadFrom(pluginPath);
+    var diagnosticType = pluginAssembly.GetType("ArcadeCam.Helpers.ChaseDiagnostics", true);
+    var diagnosticApi = pluginAssembly.GetType("ArcadeCam.Plugin", true).GetMethod("AgenticState",
+        BindingFlags.Static | BindingFlags.Public, null, Type.EmptyTypes, null);
+    Check(diagnosticApi != null && diagnosticApi.ReturnType == typeof(object),
+        "Framework can discover the public static parameterless AgenticState");
+    var diagnosticFields = diagnosticType.GetNestedType("Snapshot", BindingFlags.NonPublic)
+        .GetFields(BindingFlags.Public | BindingFlags.Instance).Select(field => field.Name).OrderBy(name => name);
+    Check(diagnosticFields.SequenceEqual(new[]
+    {
+        "in_chase", "chase_slot", "native_yaw_deg", "native_pitch_deg", "final_yaw_deg", "final_pitch_deg",
+        "boom_m", "aim_off_deg", "cfg_yaw", "cfg_pitch", "numpad_down_seen", "numpad_passed"
+    }.OrderBy(name => name)), "The diagnostic snapshot exposes all requested flat fields");
+    var observeNumpad = AccessTools.Method(diagnosticType, "ObserveNumpad");
+    var seenField = AccessTools.Field(diagnosticType, "_numpadSeen");
+    var passedField = AccessTools.Field(diagnosticType, "_numpadPassed");
+    long seenBefore = (long)seenField.GetValue(null);
+    long passedBefore = (long)passedField.GetValue(null);
+    foreach (KeyCode key in Enumerable.Range((int)KeyCode.Keypad0, 10).Select(value => (KeyCode)value))
+    {
+        observeNumpad.Invoke(null, new object[] { key, true, false });
+        observeNumpad.Invoke(null, new object[] { key, true, true });
+        observeNumpad.Invoke(null, new object[] { key, false, false });
+    }
+    observeNumpad.Invoke(null, new object[] { KeyCode.H, true, true });
+    observeNumpad.Invoke(null, new object[] { KeyCode.KeypadEnter, true, true });
+    Check((long)seenField.GetValue(null) - seenBefore == 20
+        && (long)passedField.GetValue(null) - passedBefore == 10,
+        "Counters distinguish seen and passed numpad reads and ignore other keys or held frames");
+    var geometryType = pluginAssembly.GetType("ArcadeCam.Helpers.ChaseCameraGeometry", true);
+    Check(PatchProcessor.GetOriginalInstructions(AccessTools.Method(geometryType, "Apply"))
+        .Any(code => code.Calls(AccessTools.Method(diagnosticType, "BeforeGeometry"))),
+        "The framing pass records its incoming boom before applying offsets");
+    Check(PatchProcessor.GetOriginalInstructions(AccessTools.Method(
+        pluginAssembly.GetType("ArcadeCam.Helpers.HudViewLateUpdater", true), "LateUpdate"))
+        .Any(code => code.Calls(AccessTools.Method(diagnosticType, "EndLateUpdate"))),
+        "The late updater publishes final camera diagnostics");
     MethodBase HudRenderTarget(string patchName) => (MethodBase)AccessTools.Method(
         pluginAssembly.GetType("ArcadeCam.Patches." + patchName, true), "TargetMethod").Invoke(null, null);
     var worldRender = HudRenderTarget("HudViewWorldRender");
@@ -449,6 +489,33 @@ void RunTests()
     Check(PatchProcessor.GetOriginalInstructions(applyChase)
         .Any(code => code.Calls(AccessTools.PropertyGetter(mouseViewType, "ReferenceUp"))),
         "WT manual free look uses the stabilized aim frame");
+    var orbitSeparation = pluginAssembly.GetType("ArcadeCam.Patches.CameraOrbitSeparation", true);
+    var chaseEntry = pluginAssembly.GetType("ArcadeCam.Patches.CameraChaseStatePatches+EnterState", true);
+    var chasePreset = pluginAssembly.GetType("ArcadeCam.Patches.CameraChaseStatePatches+CheckInput", true);
+    var chasePatchOwner = chaseEntry.DeclaringType;
+    Check(PatchProcessor.GetOriginalInstructions(AccessTools.Method(chaseEntry, "Prefix"))
+        .Any(code => code.Calls(AccessTools.Method(chasePatchOwner, "ResetSession"))),
+        "New chase session resets before native entry can skip or throw");
+    Check(PatchProcessor.GetOriginalInstructions(AccessTools.Method(chaseEntry, "Postfix"))
+        .Any(code => code.Calls(AccessTools.Method(chasePatchOwner, "RepairRig"))),
+        "Successful chase entry validates the live camera hierarchy");
+    var slotType = AccessTools.Field(typeof(CameraChaseState), "currentPos").FieldType;
+    Check(Enum.GetNames(slotType).OrderBy(name => name).SequenceEqual(new[]
+    {
+        "Back", "Belly", "Bottom", "Custom", "Front", "Tail", "Top", "WingL", "WingR", "WingRootL", "WingRootR"
+    }.OrderBy(name => name)), "The independent preset reference covers every installed chase slot");
+    foreach (var pair in new[] { (chaseUpdatePatch, typeof(CameraChaseState)), (chaseEntry, typeof(CameraChaseState)),
+        (chasePreset, typeof(CameraChaseState)), (orbitSeparation, typeof(CameraOrbitState)) })
+    {
+        foreach (var parameter in AccessTools.Method(pair.Item1, "Postfix").GetParameters())
+        {
+            if (!parameter.Name.StartsWith("___", StringComparison.Ordinal)) continue;
+            var field = AccessTools.Field(pair.Item2, parameter.Name.Substring(3));
+            var parameterType = parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType() : parameter.ParameterType;
+            Check(field != null && field.FieldType == parameterType,
+                $"Installed {pair.Item2.Name} supplies {parameter.Name} for {pair.Item1.Name}");
+        }
+    }
     var nativeCyclePatch = pluginAssembly.GetType("ArcadeCam.Patches.HudViewNativeCycle", true);
     var nativeCycleTargets = (IEnumerable<MethodBase>)AccessTools.Method(nativeCyclePatch, "TargetMethods").Invoke(null, null);
     Check(nativeCycleTargets.SequenceEqual(new[]

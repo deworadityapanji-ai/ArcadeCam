@@ -16,7 +16,18 @@ internal static class DynamicChaseCamera
     private static bool _lastEnabled, _lastApplied;
     private static float _lastFixedTime = -1f;
 
-    internal static void Reset() { State.Reset(); _unit = null; _lastFixedTime = -1f; }
+    internal static void Reset()
+    {
+        State.Reset();
+        _unit = null;
+        _lastFixedTime = -1f;
+        _lastRates = _prevView = _prevStep = _prevPivot = _baseView = _prevBaseView = _prevBaseStep = Vector3.zero;
+        _lastEnabled = _lastApplied = _hasView = _hasStep = _hasBaseView = _hasBaseStep = false;
+        _prevDt = _nextProbeLog = 0f;
+        _lastProbeFrame = -1;
+        _updatesThisFrame = _probeSkipped = 0;
+        _loggedInterpolation = (RigidbodyInterpolation)(-1);
+    }
 
     /// <summary>
     /// How far to advance the spring this frame. If the aircraft's rigidbody is not interpolated,
