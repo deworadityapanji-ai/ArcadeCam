@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ArcadeCam.Helpers;
 
-// ScreenSpaceOverlay UI can draw after SRP endFrameRendering. Keep only the
+// ScreenSpaceOverlay UI can draw after SRP endContextRendering. Keep only the
 // native flight/combat/helmet/map canvases hidden for the whole weapon session.
 // Canvas.enabled changes drawing, never GameObject activation or flight input.
 internal static class WeaponCameraHud

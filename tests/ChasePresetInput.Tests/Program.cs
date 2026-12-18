@@ -132,17 +132,15 @@ void RunTests()
         pluginAssembly.GetType("ArcadeCam.Helpers.HudViewLateUpdater", true), "LateUpdate"))
         .Any(code => code.Calls(AccessTools.Method(diagnosticType, "EndLateUpdate"))),
         "The late updater publishes final camera diagnostics");
-    MethodBase HudRenderTarget(string patchName) => (MethodBase)AccessTools.Method(
-        pluginAssembly.GetType("ArcadeCam.Patches." + patchName, true), "TargetMethod").Invoke(null, null);
-    var worldRender = HudRenderTarget("HudViewWorldRender");
-    Check(worldRender?.GetParameters()[1].ParameterType.GetElementType()?.FullName
-        == "UnityEngine.Rendering.Universal.CameraData"
-        && PatchProcessor.GetOriginalInstructions(worldRender).Any(code => code.operand is MethodInfo method
-            && method.DeclaringType == typeof(UnityEngine.Rendering.ScriptableRenderContext) && method.Name == "Cull"),
-        "HUD aircraft suppression wraps the installed URP method that culls and draws each camera");
-    Check(HudRenderTarget("HudViewForwardOpaqueDraw")?.Name == "ExecutePass"
-        && HudRenderTarget("HudViewDeferredOpaqueDraw")?.Name == "ExecutePass",
-        "HUD visibility diagnostics find the installed forward and deferred opaque passes");
+    var visibility = pluginAssembly.GetType("ArcadeCam.Helpers.HudViewVisibility", true);
+    var initialize = PatchProcessor.GetOriginalInstructions(AccessTools.Method(visibility, "Initialize"));
+    var dispose = PatchProcessor.GetOriginalInstructions(AccessTools.Method(visibility, "Dispose"));
+    foreach (string callback in new[] { "beginCameraRendering", "endCameraRendering", "endContextRendering" })
+    {
+        Check(initialize.Any(code => code.operand is MethodInfo m && m.Name == "add_" + callback)
+            && dispose.Any(code => code.operand is MethodInfo m && m.Name == "remove_" + callback),
+            "HUD render callbacks are registered and removed: " + callback);
+    }
     var playerZoomType = pluginAssembly.GetType("ArcadeCam.Helpers.PlayerZoom", true);
     var hudViewStateType = pluginAssembly.GetType("ArcadeCam.Helpers.HudViewState", true);
     var menuCanvasField = AccessTools.Field(typeof(GameplayUI), "menuCanvas");
@@ -328,7 +326,9 @@ void RunTests()
         && AccessTools.Field(typeof(MessageUI), "messageBackground")?.FieldType == typeof(GameObject),
         "Native chat/feed display roots used by the guard still exist");
     var nativeShift = PatchProcessor.GetOriginalInstructions(AccessTools.Method(typeof(FloatingOrigin), nameof(FloatingOrigin.OriginShift))).ToList();
-    Check(nativeShift.Any(code => code.Calls(AccessTools.Method(typeof(Datum), nameof(Datum.AfterOriginShift)))),
+    Check(nativeShift.Any(code => code.Calls(AccessTools.Method(typeof(FloatingOrigin), "ShiftRoots")))
+        && PatchProcessor.GetOriginalInstructions(AccessTools.Method(typeof(FloatingOrigin), "ShiftRoots"))
+            .Any(code => code.Calls(AccessTools.Method(typeof(Datum), nameof(Datum.AfterOriginShift)))),
         "Native root movement records the origin delta before the protection finalizer runs");
     var chatPatch = pluginAssembly.GetType("ArcadeCam.Patches.ChatOverlayOriginPatches", true);
     var chatPrefix = AccessTools.Method(chatPatch, "Prefix");
@@ -516,18 +516,76 @@ void RunTests()
                 $"Installed {pair.Item2.Name} supplies {parameter.Name} for {pair.Item1.Name}");
         }
     }
+    var killMessage = pluginAssembly.GetType("ArcadeCam.Patches.KillMessagePatch", true);
+    var killTargets = ((IEnumerable<MethodBase>)AccessTools.Method(killMessage, "TargetMethods").Invoke(null, null)).ToArray();
+    Check(killTargets.Length == 1 && killTargets[0].GetParameters().Select(p => p.ParameterType).SequenceEqual(
+        new[] { typeof(PersistentID), typeof(PersistentID), typeof(KillType), typeof(KillCause) }),
+        "Confirmed-kill observer matches the installed four-argument RPC");
     var nativeCyclePatch = pluginAssembly.GetType("ArcadeCam.Patches.HudViewNativeCycle", true);
     var nativeCycleTargets = (IEnumerable<MethodBase>)AccessTools.Method(nativeCyclePatch, "TargetMethods").Invoke(null, null);
     Check(nativeCycleTargets.SequenceEqual(new[]
         {
-            AccessTools.Method(typeof(CameraCockpitState), nameof(CameraCockpitState.UpdateState)),
-            AccessTools.Method(typeof(CameraChaseState), nameof(CameraChaseState.UpdateState))
+            AccessTools.Method(typeof(CameraCockpitState), nameof(CameraCockpitState.ChangeState)),
+            AccessTools.Method(typeof(CameraChaseState), nameof(CameraChaseState.ChangeState))
         }), "The native cycle defers real cockpit and chase switch requests");
     var hudTransition = AccessTools.Method(hudViewStateType, "TryTransition");
     var toggle = pluginAssembly.GetType("ArcadeCam.Helpers.CameraToggle", true);
     foreach (var entry in new[] { AccessTools.Method(nativeCyclePatch, "Postfix"), AccessTools.Method(toggle, "Toggle"),
-        AccessTools.Method(hudViewStateType, "TryNativeExit"), AccessTools.Method(hudViewStateType, "PollInput") })
+        AccessTools.Method(hudViewStateType, "ChangeState"), AccessTools.Method(hudViewStateType, "PollInput") })
         Check(PatchProcessor.GetOriginalInstructions(entry).Any(code => code.Calls(hudTransition)),
             $"{entry.DeclaringType.Name}.{entry.Name} uses the shared HUD view transition");
+    // Audit every declarative patch, including private fields and named injected arguments.
+    foreach (Type patch in pluginAssembly.GetTypes())
+    {
+        var attributes = patch.GetCustomAttributes<HarmonyPatch>(false).ToArray();
+        if (attributes.Length == 0) continue;
+        var targets = new List<MethodBase>();
+        foreach (var attribute in attributes)
+        {
+            var info = attribute.info;
+            if (info.declaringType == null || info.methodName == null) continue;
+            var target = AccessTools.Method(info.declaringType, info.methodName, info.argumentTypes);
+            Check(target != null, "Declarative patch target exists: " + patch.FullName);
+            targets.Add(target);
+        }
+        var plural = AccessTools.DeclaredMethod(patch, "TargetMethods");
+        var single = AccessTools.DeclaredMethod(patch, "TargetMethod");
+        if (plural != null) targets.AddRange((IEnumerable<MethodBase>)plural.Invoke(null, null));
+        else if (single != null) targets.Add((MethodBase)single.Invoke(null, null));
+        Check(targets.Count > 0 && targets.All(t => t != null), "Dynamic patch targets exist: " + patch.FullName);
+        var transpiler = AccessTools.DeclaredMethod(patch, "Transpiler");
+        if (transpiler != null)
+        foreach (var target in targets)
+        {
+            var before = PatchProcessor.GetOriginalInstructions(target).ToList();
+            var after = ((IEnumerable<CodeInstruction>)transpiler.Invoke(null, transpiler.GetParameters().Length == 1 ? new object[] { before } : new object[] { before, target })).ToList();
+            Check(after.Count == before.Count + (patch.Name == "GLOCPatches" ? 1 : 0) && before.Zip(after, (a, b) =>
+                a.opcode != b.opcode || !Equals(a.operand, b.operand)).Any(changed => changed),
+                "Production transpiler matches installed IL: " + patch.FullName + " -> " + target.Name);
+        }
+        foreach (var target in targets)
+        foreach (var hook in AccessTools.GetDeclaredMethods(patch).Where(m => m.Name is "Prefix" or "Postfix" or "Finalizer"))
+        foreach (var parameter in hook.GetParameters())
+        {
+            if (parameter.Name.StartsWith("___"))
+            {
+                var field = AccessTools.Field(target.DeclaringType, parameter.Name.Substring(3));
+                Type expected = parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType() : parameter.ParameterType;
+                Check(field != null && field.FieldType == expected, "Injected field matches: " + patch.Name + "." + parameter.Name);
+            }
+            else if (!parameter.Name.StartsWith("__"))
+                Check(target.GetParameters().Any(p => p.Name == parameter.Name), "Injected argument exists: " + patch.Name + "." + parameter.Name);
+        }
+    }
+    var userDataType = AccessTools.Property(typeof(Rewired.InputManager_Base), "userData").PropertyType;
+    foreach (string member in new[] { "actionCategories", "actions", "actionCategoryMap" })
+        Check(AccessTools.Field(userDataType, member) != null, "Rewired registration field exists: " + member);
+    var categoryMapType = AccessTools.Field(userDataType, "actionCategoryMap").FieldType;
+    Check(AccessTools.Method(categoryMapType, "AddAction", new[] { typeof(int), typeof(int) }) != null,
+        "Rewired category map supports action registration");
+    foreach (string member in new[] { "id", "name", "type", "descriptiveName", "categoryId" })
+        Check(AccessTools.Property(typeof(Rewired.InputAction), member) != null, "Rewired action property exists: " + member);
+    Check(AccessTools.Field(typeof(Rewired.InputAction), "_userAssignable")?.FieldType == typeof(bool),
+        "Rewired actions can remain user assignable");
     Console.WriteLine($"PASS: {checks} native/third-party API, audio, camera integration and render-lifetime checks.");
 }

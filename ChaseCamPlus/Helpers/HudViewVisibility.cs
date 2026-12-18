@@ -28,30 +28,37 @@ internal static class HudViewVisibility
     private static readonly List<bool> HideScopes = new();
     private static readonly HashSet<string> BeganCameras = new();
     private static Camera _worldCamera;
-    private static bool _diagnosticPending, _mainBegan, _mainRenderObserved, _opaqueSeen, _restoredBeforeOpaque;
-    private static int _candidateCount, _maxHidden, _hiddenAtOpaque;
-    internal static bool TrackingOpaqueDraw => _diagnosticPending && !_opaqueSeen;
+    private static bool _diagnosticPending, _mainBegan, _mainRenderObserved;
+    private static int _candidateCount, _maxHidden;
 
     internal static void Initialize()
     {
         RenderPipelineManager.beginCameraRendering += BeginCamera;
-        RenderPipelineManager.endFrameRendering += EndFrame;
+        RenderPipelineManager.endCameraRendering += EndCamera;
+        RenderPipelineManager.endContextRendering += EndFrame;
         SceneManager.sceneUnloaded += SceneUnloaded;
     }
 
     internal static void BeginViewDiagnostics()
     {
         BeganCameras.Clear();
-        _mainBegan = _mainRenderObserved = _opaqueSeen = _restoredBeforeOpaque = false;
-        _candidateCount = _maxHidden = _hiddenAtOpaque = 0;
+        _mainBegan = _mainRenderObserved = false;
+        _candidateCount = _maxHidden = 0;
         _diagnosticPending = true;
     }
 
     private static void BeginCamera(ScriptableRenderContext context, Camera camera)
     {
-        try { ObserveCamera(camera); }
+        try { ObserveCamera(camera); BeginWorldRender(camera, out _); }
         catch (System.Exception ex) { CameraHookGuard.Report("observe HUD view camera", ex); }
     }
+
+    private static readonly Stack<Camera> Cameras = new();
+    private static void EndCamera(ScriptableRenderContext context, Camera camera)
+        => CameraHookGuard.Run("end HUD camera render", () =>
+        {
+            if (Cameras.Count > 0) EndWorldRender(Cameras.Pop());
+        });
 
     private static void ObserveCamera(Camera camera)
     {
@@ -70,28 +77,27 @@ internal static class HudViewVisibility
         BeganCameras.Add($"{camera.name} ({role}, overlay={overlay}, duringMain={_worldCamera == main && main != null})");
     }
 
-    internal static bool BeginWorldRender(ref CameraData data, out Camera previousWorldCamera)
+    internal static bool BeginWorldRender(Camera camera, out Camera previousWorldCamera)
     {
         previousWorldCamera = _worldCamera;
         var cam = SceneSingleton<CameraStateManager>.i;
         bool hud = HudViewState.Showing(cam);
-        bool isMain = hud && data.camera == cam.mainCamera;
+        bool isMain = hud && camera == cam.mainCamera;
         bool hide = hud && cam.mainCamera != null && !Plugin.HudViewShowAircraft.Value
-            && (isMain || (data.renderType == CameraRenderType.Overlay && data.baseCamera == cam.mainCamera));
+            && (isMain || (camera.TryGetComponent(out UniversalAdditionalCameraData overlay) && overlay.renderType == CameraRenderType.Overlay && cam.mainCamera.TryGetComponent(out UniversalAdditionalCameraData main) && main.cameraStack.Contains(camera)));
         if (_diagnosticPending && isMain) _mainRenderObserved = true;
         if (!hud && HideScopes.Count == 0) return false;
 
-        // This inner URP method owns culling and drawing for one camera. A stack
+        // Public URP callbacks surround culling and drawing for one camera. A stack
         // overlay gets its own hide scope, while a nested foreign camera gets none.
         bool wasHidden = HideScopes.Count > 0 && HideScopes[HideScopes.Count - 1];
-        if (_diagnosticPending && wasHidden && !hide && !_opaqueSeen
-            && cam != null && previousWorldCamera == cam.mainCamera && Saved.Count > 0)
-            _restoredBeforeOpaque = true;
+        Cameras.Push(previousWorldCamera);
         HideScopes.Add(hide);
-        _worldCamera = data.camera;
+        _worldCamera = camera;
         try { ChangeVisibility(wasHidden, hide, cam); }
         catch
         {
+            Cameras.Pop();
             EndWorldRender(previousWorldCamera);
             throw;
         }
@@ -108,15 +114,6 @@ internal static class HudViewVisibility
         var cam = SceneSingleton<CameraStateManager>.i;
         _worldCamera = previousWorldCamera;
         ChangeVisibility(wasHidden, hide, cam);
-    }
-
-    internal static void ObserveOpaqueDraw(Camera camera)
-    {
-        if (!_diagnosticPending || _opaqueSeen) return;
-        var cam = SceneSingleton<CameraStateManager>.i;
-        if (!HudViewState.Showing(cam) || camera != cam.mainCamera) return;
-        _opaqueSeen = true;
-        _hiddenAtOpaque = Saved.Count;
     }
 
     private static void ChangeVisibility(bool wasHidden, bool hide, CameraStateManager cam)
@@ -173,11 +170,17 @@ internal static class HudViewVisibility
     {
         RestoreRenderers();
         HideScopes.Clear();
+        Cameras.Clear();
         _worldCamera = null;
     }
 
-    private static void EndFrame(ScriptableRenderContext context, Camera[] cameras)
-        => CameraHookGuard.Run("log HUD view render", ReportViewRender);
+    private static void EndFrame(ScriptableRenderContext context, List<Camera> cameras)
+            {
+        // A nested context may finish while its caller's camera remains active.
+        if (_worldCamera != null && !cameras.Contains(_worldCamera)) return;
+        CameraHookGuard.Run("log HUD view render", ReportViewRender);
+        RestoreInterruptedRender();
+    }
 
     private static void ReportViewRender()
     {
@@ -185,11 +188,9 @@ internal static class HudViewVisibility
         var cam = SceneSingleton<CameraStateManager>.i;
         if (!HudViewState.Showing(cam)) return;
         _diagnosticPending = false;
-        string opaque = _opaqueSeen ? $"hiddenAtMainOpaque={_hiddenAtOpaque}, restoredBeforeMainOpaque={_restoredBeforeOpaque}"
-            : "main opaque draw not observed";
         Plugin.Logger.LogInfo($"HUD aircraft visibility: main={cam.mainCamera?.name}, mainBegin={_mainBegan}, "
             + $"mainWorldRender={_mainRenderObserved}, showAircraft={Plugin.HudViewShowAircraft.Value}, "
-            + $"candidates={_candidateCount}, hidden={_maxHidden}, {opaque}; cameras began: {string.Join(", ", BeganCameras)}");
+            + $"candidates={_candidateCount}, hidden={_maxHidden}; cameras began: {string.Join(", ", BeganCameras)}");
         BeganCameras.Clear();
     }
 
@@ -202,7 +203,8 @@ internal static class HudViewVisibility
     internal static void Dispose()
     {
         RenderPipelineManager.beginCameraRendering -= BeginCamera;
-        RenderPipelineManager.endFrameRendering -= EndFrame;
+        RenderPipelineManager.endCameraRendering -= EndCamera;
+        RenderPipelineManager.endContextRendering -= EndFrame;
         SceneManager.sceneUnloaded -= SceneUnloaded;
         RestoreInterruptedRender();
     }

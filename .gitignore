@@ -50,3 +50,4 @@ ChaseCamPlus/GameDir.local.targets
 
 # Release builds and notes
 release/
+.internal/

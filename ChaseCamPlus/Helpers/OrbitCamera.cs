@@ -16,7 +16,7 @@ internal static class OrbitCamera
         out Vector3 offset, out Quaternion rotation)
     {
         float dt = Time.unscaledDeltaTime;
-        Vector3 heading = Course.Advance(cam.followingRB.velocity, cam.followingRB.transform.forward, dt);
+        Vector3 heading = Course.Advance(cam.followingRB.linearVelocity, cam.followingRB.transform.forward, dt);
         Quaternion desired = CameraPoseMath.LookRotationOr(heading, Vector3.up, cam.cameraPivot.rotation)
             * Quaternion.Euler(20f, 0f, 0f);
         _rotation = _ready

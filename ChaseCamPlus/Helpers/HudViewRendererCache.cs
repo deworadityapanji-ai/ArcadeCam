@@ -31,8 +31,7 @@ internal sealed class HudViewRendererCache
         {
             if (!ReferenceEquals(oldPart, null))
             {
-                oldPart.onPartDetached -= PartDetached;
-                oldPart.onParentDetached -= PartDetached;
+                oldPart.OnDetach -= PartDetached;
             }
         }
         _parts.Clear();
@@ -41,8 +40,7 @@ internal sealed class HudViewRendererCache
         foreach (UnitPart part in registered)
         {
             if (part == null || part.IsDetached() || !_parts.Add(part)) continue;
-            part.onPartDetached += PartDetached;
-            part.onParentDetached += PartDetached;
+            part.OnDetach += PartDetached;
         }
 
         Collect(_aircraft.transform);

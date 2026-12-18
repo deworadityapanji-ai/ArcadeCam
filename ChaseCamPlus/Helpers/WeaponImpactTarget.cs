@@ -91,7 +91,7 @@ internal sealed class WeaponImpactTarget
     internal Vector3 Velocity()
     {
         Rigidbody body = _anchor?.Node != null ? _anchor.Node.rb : _unit != null ? _unit.rb : null;
-        return body != null ? body.velocity : Vector3.zero;
+        return body != null ? body.linearVelocity : Vector3.zero;
     }
 
     // Where the piece is DRAWN this frame. Rigidbody.worldCenterOfMass is the physics pose, which

@@ -2,18 +2,17 @@
   <Import Project="../../ChaseCamPlus/GameDir.targets" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../TestProgram.cs" Link="TestProgram.cs" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
+    <PackageReference Include="HarmonyX" Version="2.*" PrivateAssets="all" />
     <Compile Include="../../ChaseCamPlus/Helpers/ChasePresetInput.cs" Link="ChasePresetInput.cs" />
     <Compile Include="../../ChaseCamPlus/Patches/ChasePresetInputPatches.cs" Link="ChasePresetInputPatches.cs" />
     <Compile Include="../../ChaseCamPlus/Helpers/GlocView.cs" Link="GlocView.cs" />
     <Compile Include="../../ChaseCamPlus/Patches/GLOCPatches.cs" Link="GLOCPatches.cs" />
-    <Reference Include="0Harmony"><HintPath>$(GameDir)\BepInEx\core\0Harmony.dll</HintPath></Reference>
     <Reference Include="BepInEx"><HintPath>$(GameDir)\BepInEx\core\BepInEx.dll</HintPath></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\NuclearOption_Data\Managed\Assembly-CSharp.dll</HintPath></Reference>
     <Reference Include="Mirage"><HintPath>$(GameDir)\NuclearOption_Data\Managed\Mirage.dll</HintPath></Reference>

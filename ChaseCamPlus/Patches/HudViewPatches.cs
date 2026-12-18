@@ -4,8 +4,6 @@ using System.Reflection;
 using ArcadeCam.Helpers;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace ArcadeCam.Patches;
 
@@ -18,8 +16,8 @@ internal static class HudViewNativeCycle
 
     static IEnumerable<MethodBase> TargetMethods()
     {
-        yield return AccessTools.Method(typeof(CameraCockpitState), nameof(CameraCockpitState.UpdateState));
-        yield return AccessTools.Method(typeof(CameraChaseState), nameof(CameraChaseState.UpdateState));
+        yield return AccessTools.Method(typeof(CameraCockpitState), nameof(CameraCockpitState.ChangeState));
+        yield return AccessTools.Method(typeof(CameraChaseState), nameof(CameraChaseState.ChangeState));
     }
 
     static void Prefix(CameraBaseState __instance, CameraStateManager cam, out bool __state)
@@ -60,7 +58,7 @@ internal static class HudViewNativeCycle
 
         try
         {
-            // Enter after the native update tail, which still writes pose/FOV.
+            // Finish the native ChangeState request before entering HUD view.
             if (!HudViewState.TryTransition(cam, HudViewTransition.NativeCycle))
                 cam.SwitchState(deferred);
         }
@@ -122,75 +120,5 @@ internal static class RefreshNoseFov
                 cam.SetDesiredFoV(PlayerSettings.defaultFoV, PlayerSettings.defaultFoV);
         }
         catch (Exception ex) { CameraHookGuard.Report("refresh nose FOV", ex); }
-    }
-}
-[HarmonyPatch]
-internal static class HudViewWorldRender
-{
-    static MethodBase TargetMethod() => AccessTools.Method(typeof(UniversalRenderPipeline),
-        "RenderSingleCamera", new[] { typeof(ScriptableRenderContext), typeof(CameraData).MakeByRefType() });
-
-    static bool Prepare() => TargetMethod() != null;
-
-    static void Prefix(ref CameraData cameraData, out (bool active, Camera previousCamera) __state)
-    {
-        __state = default;
-        try
-        {
-            bool active = HudViewVisibility.BeginWorldRender(ref cameraData, out Camera previousCamera);
-            __state = (active, previousCamera);
-        }
-        catch (Exception ex) { CameraHookGuard.Report("begin HUD view world render", ex); }
-    }
-
-    static Exception Finalizer((bool active, Camera previousCamera) __state, Exception __exception)
-    {
-        var scope = __state;
-        try
-        {
-            if (scope.active) HudViewVisibility.EndWorldRender(scope.previousCamera);
-        }
-        catch (Exception ex) { CameraHookGuard.Report("end HUD view world render", ex); }
-        return __exception;
-    }
-}
-
-[HarmonyPatch]
-internal static class HudViewForwardOpaqueDraw
-{
-    private static readonly Type Pass = AccessTools.TypeByName("UnityEngine.Rendering.Universal.Internal.DrawObjectsPass");
-    private static readonly FieldInfo IsOpaque = AccessTools.Field(AccessTools.Inner(Pass, "PassData"), "m_IsOpaque");
-
-    static MethodBase TargetMethod() => AccessTools.Method(Pass, "ExecutePass");
-
-    static bool Prepare() => IsOpaque != null && TargetMethod() != null;
-
-    static void Prefix(object data, ref RenderingData renderingData)
-    {
-        try
-        {
-            if (HudViewVisibility.TrackingOpaqueDraw && IsOpaque.GetValue(data) is true)
-                HudViewVisibility.ObserveOpaqueDraw(renderingData.cameraData.camera);
-        }
-        catch (Exception ex) { CameraHookGuard.Report("observe HUD view forward draw", ex); }
-    }
-}
-
-[HarmonyPatch]
-internal static class HudViewDeferredOpaqueDraw
-{
-    static MethodBase TargetMethod() => AccessTools.Method(
-        AccessTools.TypeByName("UnityEngine.Rendering.Universal.Internal.GBufferPass"), "ExecutePass");
-
-    static bool Prepare() => TargetMethod() != null;
-
-    static void Prefix(ref RenderingData renderingData)
-    {
-        try
-        {
-            if (HudViewVisibility.TrackingOpaqueDraw)
-                HudViewVisibility.ObserveOpaqueDraw(renderingData.cameraData.camera);
-        }
-        catch (Exception ex) { CameraHookGuard.Report("observe HUD view deferred draw", ex); }
     }
 }

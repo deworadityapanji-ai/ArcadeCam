@@ -98,13 +98,10 @@ internal sealed class HudViewState : CameraBaseState
         Plugin.Logger.LogInfo($"HUD view key rejected (Rewired action {action}): {blocked}.");
     }
 
-    private static bool TryNativeExit(CameraStateManager cam)
+    public override void ChangeState(CameraStateManager cam)
     {
-        var player = GameManager.playerInput;
-        var picker = SceneSingleton<CameraControlUI>.i;
-        return player != null && GameManager.flightControlsEnabled && (picker == null || !picker.isOpen)
-            && player.GetButtonTimedPressUp("Switch View", 0f, PlayerSettings.clickDelay)
-            && TryTransition(cam, HudViewTransition.NativeCycle);
+        try { TryTransition(cam, HudViewTransition.NativeCycle); }
+        catch (Exception ex) { CameraHookGuard.Report("HUD view native cycle", ex); }
     }
 
     internal static HudViewCycleStep CycleStep(CameraStateManager cam, HudViewTransition source) =>
@@ -233,7 +230,6 @@ internal sealed class HudViewState : CameraBaseState
             TryTransition(cam, HudViewTransition.Lifecycle);
             return;
         }
-        if (TryNativeExit(cam)) return;
 
         SetPose(cam);
         UpdateLook(cam);

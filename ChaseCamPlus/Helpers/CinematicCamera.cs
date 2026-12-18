@@ -231,7 +231,7 @@ internal static class CinematicCamera
         }
 
         Transform aircraft = cam.followingUnit.transform;
-        Vector3 velocity = cam.followingRB.velocity;
+        Vector3 velocity = cam.followingRB.linearVelocity;
         float dt = Time.deltaTime;
 
         // The pivot rather than the aircraft, because the chase state moves it off the aircraft while

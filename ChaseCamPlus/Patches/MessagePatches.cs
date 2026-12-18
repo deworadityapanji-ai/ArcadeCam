@@ -18,7 +18,8 @@ internal static class KillMessagePatch
         {
             if (!m.Name.StartsWith("UserCode_RpcKillMessage")) continue;
             var p = m.GetParameters();
-            if (p.Length == 3 && p[0].ParameterType == typeof(PersistentID) && p[1].ParameterType == typeof(PersistentID))
+            if (p.Length == 4 && p[0].ParameterType == typeof(PersistentID) && p[1].ParameterType == typeof(PersistentID)
+                && p[2].ParameterType == typeof(KillType) && p[3].ParameterType == typeof(KillCause))
                 yield return m;
         }
     }

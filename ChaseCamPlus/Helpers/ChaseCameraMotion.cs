@@ -13,7 +13,7 @@ internal static class ChaseCameraMotion
         if (cam.followingRB == null) return;
         Transform aircraft = cam.followingUnit.transform;
         float pitchUpRate = -Vector3.Dot(cam.followingRB.angularVelocity, aircraft.right) * Mathf.Rad2Deg;
-        State.Advance(cam.followingRB.velocity.magnitude, pitchUpRate,
+        State.Advance(cam.followingRB.linearVelocity.magnitude, pitchUpRate,
             Plugin.SpeedMotionEnabled.Value, Plugin.SpeedMotionStrength.Value,
             Plugin.PitchFollowEnabled.Value && !manualLook && !tracking,
             Plugin.PitchFollowStrength.Value, Plugin.PitchFollowLimit.Value,

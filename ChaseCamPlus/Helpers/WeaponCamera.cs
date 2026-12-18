@@ -56,7 +56,7 @@ internal static class WeaponCamera
         if (_initialized) return;
         RenderPipelineManager.beginCameraRendering += BeginRender;
         RenderPipelineManager.endCameraRendering += EndRender;
-        RenderPipelineManager.endFrameRendering += EndFrame;
+        RenderPipelineManager.endContextRendering += EndFrame;
         Canvas.willRenderCanvases += BeforeCanvasRender;
         _initialized = true;
         int hooks = 0;
@@ -225,7 +225,7 @@ internal static class WeaponCamera
         if (State.Phase == WeaponViewPhase.Following)
         {
             Vector3 point = _tracked.transform.position;
-            Vector3 velocity = _tracked.rb != null ? _tracked.rb.velocity : Vector3.zero;
+            Vector3 velocity = _tracked.rb != null ? _tracked.rb.linearVelocity : Vector3.zero;
             Vector3 forward = velocity.sqrMagnitude > 25f ? velocity.normalized : _tracked.transform.forward;
             _right = WeaponCameraMotion.Right(forward, _right);
             Motion.Advance(forward, _right, velocity.magnitude, _tracked.maxRadius,
@@ -352,7 +352,7 @@ internal static class WeaponCamera
             CameraHookGuard.Run("end weapon camera render", RestoreVisual);
     }
 
-    private static void EndFrame(ScriptableRenderContext context, Camera[] cameras)
+    private static void EndFrame(ScriptableRenderContext context, System.Collections.Generic.List<Camera> cameras)
     {
         // Nested render contexts can end while the outer camera is still live.
         // Interrupted callbacks are also recovered before the next camera update.
@@ -467,7 +467,7 @@ internal static class WeaponCamera
         if (!_initialized) return;
         RenderPipelineManager.beginCameraRendering -= BeginRender;
         RenderPipelineManager.endCameraRendering -= EndRender;
-        RenderPipelineManager.endFrameRendering -= EndFrame;
+        RenderPipelineManager.endContextRendering -= EndFrame;
         Canvas.willRenderCanvases -= BeforeCanvasRender;
         _initialized = false;
     }

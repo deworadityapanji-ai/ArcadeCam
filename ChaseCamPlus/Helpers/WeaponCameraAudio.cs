@@ -27,7 +27,7 @@ internal static class WeaponCameraAudio
         {
             Restore();
             AudioListener selected = null;
-            foreach (AudioListener listener in Object.FindObjectsOfType<AudioListener>())
+            foreach (AudioListener listener in Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.InstanceID))
             {
                 if (listener == _proxy || !listener.isActiveAndEnabled) continue;
                 if (selected != null) { Warn(); return; }

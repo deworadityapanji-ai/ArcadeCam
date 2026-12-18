@@ -190,7 +190,7 @@ internal static class KillCam
         if (distance > 12000f) return "too far to see";
         if (_owner.radarAlt < 150f) return "too low";
         if (_owner.gearState != LandingGear.GearState.LockedRetracted) return "gear down";
-        float climb = Vector3.Dot(_owner.CockpitRB().velocity, Vector3.up);
+        float climb = Vector3.Dot(_owner.CockpitRB().linearVelocity, Vector3.up);
         if (climb < -5f && _owner.radarAlt / -climb < 6f) return "descending toward the ground";
         if (Danger(false) is string danger) return danger;
         return null;
@@ -201,11 +201,11 @@ internal static class KillCam
     {
         MissileWarning warning = _owner.GetMissileWarningSystem();
         if (warning != null && warning.knownMissiles != null && warning.knownMissiles.Count > 0) return "missile inbound";
-        float climb = Vector3.Dot(_owner.CockpitRB().velocity, Vector3.up);
+        float climb = Vector3.Dot(_owner.CockpitRB().linearVelocity, Vector3.up);
         if (climb < -5f && _owner.radarAlt < 1500f && _owner.radarAlt / -climb < 5f) return "pull up";
         if (!always && _owner.cockpit != null && _owner.cockpit.rb != null && _owner.speed > 10f)
         {
-            Vector3 v = _owner.cockpit.transform.InverseTransformDirection(_owner.cockpit.rb.velocity);
+            Vector3 v = _owner.cockpit.transform.InverseTransformDirection(_owner.cockpit.rb.linearVelocity);
             if (Mathf.Atan2(v.y, v.z) * -Mathf.Rad2Deg > 18f) return "high angle of attack";
         }
         return null;
@@ -219,7 +219,7 @@ internal static class KillCam
         _victim = victim;
         _victimRb = victim != null ? victim.GetComponent<Rigidbody>() : null;
         _lastPosition = victim.transform.position.ToGlobalPosition();
-        _lastVelocity = _victimRb != null ? _victimRb.velocity : Vector3.zero;
+        _lastVelocity = _victimRb != null ? _victimRb.linearVelocity : Vector3.zero;
         _lastSeen = Time.time;
         _cooldownUntil = Time.unscaledTime + KillCamScore.Cooldown(frequency, score);
         _always = frequency == KillCamFrequency.Always;
@@ -319,7 +319,7 @@ internal static class KillCam
         {
             position = _victim.transform.position;
             _lastPosition = position.ToGlobalPosition();
-            if (_victimRb != null) _lastVelocity = _victimRb.velocity;
+            if (_victimRb != null) _lastVelocity = _victimRb.linearVelocity;
             _lastSeen = Time.time;
         }
         else

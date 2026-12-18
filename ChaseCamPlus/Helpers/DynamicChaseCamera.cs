@@ -113,7 +113,7 @@ internal static class DynamicChaseCamera
         Vector3 pivot = cam.cameraPivot.position;
         Vector3 view = View(cam);
         // Screen angles are relative, so an origin shift does not disturb them: measure those frames too.
-        bool originShift = _hasView && (pivot - _prevPivot).magnitude > cam.followingRB.velocity.magnitude * dt + 50f;
+        bool originShift = _hasView && (pivot - _prevPivot).magnitude > cam.followingRB.linearVelocity.magnitude * dt + 50f;
         Vector3 baseJerk = Vector3.zero;
         if (_hasBaseView && _hasView)
         {
